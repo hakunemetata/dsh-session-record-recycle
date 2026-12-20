@@ -804,7 +804,8 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   assert.match(css, /\.dsr-overlay \{[^}]*font-family: var\(--dsw-font-family,/);
   assert.match(css, /\.dsr-dialog \{[^}]*font-size: 14px; line-height: 22px;/);
   assert.match(css, /\.dsr-dialog h2 \{[^}]*font-size: 16px; line-height: 24px; font-weight: 500;/);
-  assert.match(css, /\.dsr-footer-btn \{[^}]*font-size: 12px; line-height: 18px;/);
+  assert.match(css, /\.dsr-footer-btn \{[^}]*width: 100%;[^}]*height: 34px;[^}]*font-size: 14px; line-height: 22px;/);
+  assert.match(css, /\.dsr-footer-btn--rail \{[^}]*width: 36px; height: 36px;/);
   assert.match(css, /@media \(max-width: 430px\) \{[\s\S]*?\.dsr-item-actions \{ flex-direction: column;/);
   assert.doesNotMatch(css, /\.dsr-trash-head/);
 });
