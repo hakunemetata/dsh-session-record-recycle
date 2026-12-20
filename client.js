@@ -1187,9 +1187,9 @@ window.__ModuleLoader__.load({
 .dsr-toast .dsr-x { color: inherit; }
 .dsr-menu-item { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary, #172033); font: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer; }
 .dsr-menu-item:hover, .dsr-menu-item:focus-visible { background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); outline: none; }
-.dsr-footer-btn { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary, #667085); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }
+.dsr-footer-btn { box-sizing: border-box; display: flex; flex: 0 0 auto; align-items: center; gap: var(--dsh-sidebar-label-gap, 6px); width: 100%; min-width: 0; height: 34px; margin: 4px 0; padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px)); border: none; border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent; border-radius: 12px; overflow: hidden; background: transparent; background-clip: padding-box; color: var(--dsw-alias-label-tertiary, #667085); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }
 .dsr-footer-btn:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); color: var(--dsw-alias-label-primary, #172033); }
-.dsr-footer-btn--rail { width: 36px; padding: 0; justify-content: center; }
+.dsr-footer-btn--rail { width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 12px; justify-content: center; flex: none; }
 .dsr-footer-label { white-space: nowrap; }
 .dsr-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #155eef); color: #fff; font-size: 11px; line-height: 1; }
 .dsr-menu-item:focus-visible, .dsr-footer-btn:focus-visible, .dsr-btn:focus-visible, .dsr-x:focus-visible, .dsr-details summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #155eef); outline-offset: 2px; }

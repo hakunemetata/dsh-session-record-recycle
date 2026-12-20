@@ -44,4 +44,5 @@
   to 6 hours). No manual cleanup UI is added; warnings stay in logs only.
 - Dialog and footer typography now follows Harness’s own font stack and scale
   (`--dsw-font-family`, 16/24/500 titles, 14/22 body, and the native 12/18
-  compact controls).
+  compact controls). The wide-sidebar footer entry now matches the 14/22,
+  34px-high 「会话与工作区」 control; the narrow rail stays 36×36.
