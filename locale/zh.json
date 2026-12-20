@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话回收站",
+    "description": "把 DSH 会话移入可恢复的回收站，支持按会话组恢复或彻底删除。",
+    "detail": "docs/DETAIL.md"
+  }
+}

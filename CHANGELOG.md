@@ -1,0 +1,44 @@
+# Changelog
+
+## [1.0.0] - 2026-12-20
+
+### Added
+
+- Session context-menu action「移入回收站…」with a preview of the deletion group,
+  subagent descendants, storage size, and blocking reasons.
+- Persistent recycle bin with restore, undo, single permanent deletion, and
+  clear-all flows; active sessions are refused without stopping their work.
+- Crash-safe move, restore, and purge journals; owner-only Host API routes;
+  cleanup of projection-cache files and exclusively referenced DSH image
+  objects after a full reference scan.
+- Light/dark UI built with DSH slots and design tokens.
+- Recycle-bin list now uses local pagination (20 items per page, newest first,
+  clamped page state) with a dedicated scroll area and fixed pager/footer.
+- 105 Node tests covering group discovery, path guards, manifests, attachment
+  references, HTTP routes, client state, activity races, projection-cache
+  tombstones, and crash recovery.
+
+### Security
+
+- Session files, workspaces, original images, and shared attachment objects are
+  never removed by the plugin. Unsupported storage layouts fail closed.
+- Journal cleanup now happens only after post-commit workspace work, and
+  symlinked storage entries fail closed instead of being skipped.
+
+### Changed
+
+- The delete confirmation now says「将把此会话移入回收站」. It no longer shows
+  a session count or an expandable subagent member list; a short note still
+  explains that subagent descendants move with the session.
+- The move-to-recycle toast now auto-dismisses after 3 seconds instead of 10.
+- The single-session permanent-delete confirmation now only shows the target
+  session name and the two-sentence irreversibility warning.
+- Permanent deletion now commits and returns to the UI immediately after the
+  manifest update. The full retained-reference scan and exclusive image-object
+  removal continue in the serialized background queue; `state()` reads the
+  committed in-memory snapshot while that cleanup is pending. In particular,
+  an attachment scan failure after commit keeps candidate images and records a
+  warning instead of aborting the already-confirmed session deletion.
+- Failed post-commit cleanup is persisted in a separate cleanup backlog and
+  retried automatically from the plugin lifecycle (backoff from 30 seconds up
+  to 6 hours). No manual cleanup UI is added; warnings stay in logs only.

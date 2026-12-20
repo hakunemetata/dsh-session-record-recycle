@@ -1,0 +1,68 @@
+{
+  "name": "dsh-session-record-recycle",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A session recycle bin for DeepSeek Harness: restore or permanently delete DSH sessions, their recursive subagent descendants, and exclusively referenced images.",
+  "license": "MIT",
+  "author": "Hakunemetata (https://github.com/hakunemetata)",
+  "homepage": "https://github.com/hakunemetata/dsh-session-record-recycle#readme",
+  "bugs": {
+    "url": "https://github.com/hakunemetata/dsh-session-record-recycle/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakunemetata/dsh-session-record-recycle.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "dsh",
+    "session-management",
+    "recycle-bin"
+  ],
+  "engines": {
+    "dsh": "0.3.0-rc.4"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "docs",
+    "icon.svg",
+    "assets/icon-512.png",
+    "assets/screenshot-delete-dialog.png",
+    "screenshots.json",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "PRIVACY.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session recycle bin",
+    "description": "Move DSH sessions to a recoverable recycle bin, then restore or permanently delete them.",
+    "detail": "docs/DETAIL.md"
+  }
+}

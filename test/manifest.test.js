@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { ManifestStore } from "../lib/manifest.js";
+import { assertRecycleError } from "./helpers.js";
+
+async function tempDataDir(t) {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dsh-recycle-manifest-"));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  return path.join(root, "data");
+}
+
+function exampleItem(id = "r-test-item", overrides = {}) {
+  return {
+    id,
+    rootId: "root",
+    rootLabel: "示例会话",
+    deletedAt: "2026-12-20T00:00:00.000Z",
+    sessionIds: ["root"],
+    members: [{
+      sessionId: "root",
+      origin: null,
+      isRoot: true,
+      sizeBytes: 10,
+      relative: "project/root",
+    }],
+    totalBytes: 10,
+    workspaceState: { memberships: [], archivedSessionIds: [], pinnedSessionIds: [] },
+    ...overrides,
+  };
+}
+
+function exampleBacklogEntry(id = "r-cleanup-item", overrides = {}) {
+  return {
+    item: exampleItem(id),
+    candidates: ["a".repeat(64)],
+    attempts: 1,
+    createdAt: "2026-12-20T00:00:00.000Z",
+    nextRetryAt: "2026-12-20T00:00:30.000Z",
+    lastWarnings: ["cleanup-warning"],
+    ...overrides,
+  };
+}
+
+test("ManifestStore：不存在时返回空版本 1 清单", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  assert.deepEqual(await store.load(), { version: 1, items: [] });
+});
+
+test("ManifestStore：保存、读取、ensureDirs 往返一致", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const manifest = { version: 1, items: [exampleItem()], sessionRoot: "/tmp/sessions" };
+  await store.save(manifest);
+  await store.ensureDirs();
+  assert.deepEqual(await store.load(), manifest);
+  assert.ok((await fsp.stat(store.trashDir)).isDirectory());
+  const names = await fsp.readdir(store.dataDir);
+  assert.deepEqual(names.sort(), ["manifest.json", "trash"]);
+});
+
+test("ManifestStore：写文件是 0600 且不留下临时文件", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  await store.save({ version: 1, items: [exampleItem()] });
+  if (process.platform !== "win32") {
+    assert.equal((await fsp.stat(store.manifestPath)).mode & 0o777, 0o600);
+  }
+  const names = await fsp.readdir(store.dataDir);
+  assert.equal(names.some((name) => name.includes(".tmp")), false);
+});
+
+test("ManifestStore：坏 JSON、版本错误、缺 items、坏条目都报 invalid-manifest", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  await fsp.mkdir(store.dataDir, { recursive: true });
+
+  await fsp.writeFile(store.manifestPath, "{not-json", "utf8");
+  await assert.rejects(store.load(), assertRecycleError("invalid-manifest"));
+
+  await fsp.writeFile(store.manifestPath, JSON.stringify({ version: 2, items: [] }), "utf8");
+  await assert.rejects(store.load(), assertRecycleError("invalid-manifest"));
+
+  await fsp.writeFile(store.manifestPath, JSON.stringify({ version: 1 }), "utf8");
+  await assert.rejects(store.load(), assertRecycleError("invalid-manifest"));
+
+  const brokenItems = [
+    { id: "missing-members", sessionIds: ["root"] },
+    { id: "missing-session-ids", members: [{}] },
+    { id: "bad id", members: [{}], sessionIds: ["root"] },
+    { id: "empty-sessions", members: [{}], sessionIds: [] },
+  ];
+  for (const item of brokenItems) {
+    await fsp.writeFile(
+      store.manifestPath,
+      JSON.stringify({ version: 1, items: [item] }),
+      "utf8",
+    );
+    await assert.rejects(store.load(), assertRecycleError("invalid-manifest"));
+  }
+});
+
+test("ManifestStore：save 也拒绝无效清单，且不会覆盖已有清单", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  await store.save({ version: 1, items: [exampleItem("r-valid")] });
+  await assert.rejects(
+    store.save({ version: 2, items: [] }),
+    assertRecycleError("invalid-manifest"),
+  );
+  await assert.rejects(
+    store.save({ version: 1, items: [{ id: "x" }] }),
+    assertRecycleError("invalid-manifest"),
+  );
+  assert.equal((await store.load()).items[0].id, "r-valid");
+});
+
+test("ManifestStore：拒绝 duplicate ID、根/成员映射不一致、越界 relative 和坏字段", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const base = exampleItem();
+  const sub = {
+    sessionId: "sub",
+    origin: "subagent",
+    isRoot: false,
+    sizeBytes: 5,
+    relative: "project/sub",
+  };
+  const validPair = exampleItem("r-pair", {
+    sessionIds: ["root", "sub"],
+    members: [base.members[0], sub],
+    totalBytes: 15,
+  });
+  await store.save({ version: 1, items: [validPair], sessionRoot: "/tmp/sessions" });
+  assert.equal((await store.load()).items.length, 1);
+
+  const invalidChanges = [
+    () => ({ ...base, rootId: "not-a-member" }),
+    () => ({ ...base, sessionIds: ["root", "sub"], members: [base.members[0]] }),
+    () => ({ ...base, sessionIds: ["root"], members: [{ ...base.members[0], relative: "../escape" }] }),
+    () => ({ ...base, sessionIds: ["root"], members: [{ ...base.members[0], isRoot: false }] }),
+    () => ({ ...base, sessionIds: ["root"], members: [{ ...base.members[0], origin: "fork" }] }),
+    () => ({ ...base, deletedAt: "not-a-date" }),
+    () => ({ ...base, totalBytes: -1 }),
+    () => ({ ...base, sessionIds: ["root", "root"], members: [base.members[0], base.members[0]] }),
+  ];
+  for (const change of invalidChanges) {
+    await assert.rejects(
+      store.save({ version: 1, items: [change()] }),
+      assertRecycleError("invalid-manifest"),
+    );
+  }
+
+  await assert.rejects(
+    store.save({ version: 1, items: [base, exampleItem("r-test-item")] }),
+    assertRecycleError("invalid-manifest"),
+  );
+  await assert.rejects(
+    store.save({ version: 1, items: [base], sessionRoot: "relative/sessions" }),
+    assertRecycleError("invalid-manifest"),
+  );
+});
+
+test("ManifestStore：cleanup backlog 保存、读取往返一致，且与 manifest 独立", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const manifest = { version: 1, items: [exampleItem("r-kept")] };
+  const backlog = { version: 1, entries: [exampleBacklogEntry()] };
+  await store.save(manifest);
+  await store.saveCleanupBacklog(backlog);
+  assert.deepEqual(await store.loadCleanupBacklog(), backlog);
+  assert.deepEqual(await store.load(), manifest);
+  if (process.platform !== "win32") {
+    assert.equal((await fsp.stat(store.cleanupBacklogPath)).mode & 0o777, 0o600);
+  }
+  assert.equal(store.cleanupBacklogPath.endsWith("cleanup-backlog.json"), true);
+  assert.equal((await fsp.readdir(store.dataDir)).some((name) => name.includes(".tmp")), false);
+});
+
+test("ManifestStore：不存在时 cleanup backlog 返回空队列；坏 JSON 报 invalid-cleanup-backlog", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  assert.deepEqual(await store.loadCleanupBacklog(), { version: 1, entries: [] });
+  await fsp.mkdir(store.dataDir, { recursive: true });
+  await fsp.writeFile(store.cleanupBacklogPath, "{not-json", "utf8");
+  await assert.rejects(store.loadCleanupBacklog(), assertRecycleError("invalid-cleanup-backlog"));
+});
+
+test("ManifestStore：cleanup backlog 拒绝坏版本、重复 item、坏候选哈希、坏 attempts 和坏日期", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const entry = exampleBacklogEntry();
+  const invalidBacklogs = [
+    { version: 2, entries: [] },
+    { version: 1, entries: null },
+    { version: 1, entries: [exampleBacklogEntry("r-a"), exampleBacklogEntry("r-a")] },
+    { version: 1, entries: [exampleBacklogEntry("r-a", { candidates: ["not-a-hash"] })] },
+    { version: 1, entries: [exampleBacklogEntry("r-a", { attempts: -1 })] },
+    { version: 1, entries: [exampleBacklogEntry("r-a", { attempts: 1.5 })] },
+    { version: 1, entries: [exampleBacklogEntry("r-a", { nextRetryAt: "not-a-date" })] },
+    { version: 1, entries: [exampleBacklogEntry("r-a", { createdAt: "not-a-date" })] },
+    { version: 1, entries: [exampleBacklogEntry("r-a", { lastWarnings: [42] })] },
+  ];
+  for (const backlog of invalidBacklogs) {
+    await assert.rejects(store.saveCleanupBacklog(backlog), assertRecycleError("invalid-cleanup-backlog"));
+  }
+  await assert.rejects(
+    store.saveCleanupBacklog({ version: 1, entries: [exampleBacklogEntry("r-a", { item: { id: "broken" } })] }),
+    assertRecycleError("invalid-manifest"),
+  );
+  await store.saveCleanupBacklog({ version: 1, entries: [entry] });
+  assert.deepEqual(await store.loadCleanupBacklog(), { version: 1, entries: [entry] });
+});

@@ -1,0 +1,935 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const CLIENT_PATH = fileURLToPath(new URL("../client.js", import.meta.url));
+const API = "/dsh-session-record-recycle/api";
+const TOKEN = "a".repeat(64);
+
+const EMPTY_STATE = { trash: [], totalItems: 0, totalSessions: 0, totalBytes: 0 };
+const ITEM = {
+  id: "item-1",
+  rootId: "root",
+  rootLabel: "测试会话",
+  deletedAt: "2026-12-20T02:00:00.000Z",
+  sessionCount: 2,
+  sessionIds: ["root", "sub"],
+  sizeBytes: 2048,
+};
+const STATE_WITH_ITEM = {
+  trash: [ITEM],
+  totalItems: 1,
+  totalSessions: 2,
+  totalBytes: 2048,
+};
+const PLAN = {
+  rootId: "root",
+  rootLabel: "测试会话",
+  token: TOKEN,
+  canDelete: true,
+  blockers: [],
+  sessionIds: ["root", "sub"],
+  sessionCount: 2,
+  subagentCount: 1,
+  totalBytes: 2048,
+  members: [
+    { sessionId: "root", origin: null, isRoot: true, sizeBytes: 1024 },
+    { sessionId: "sub", origin: "subagent", isRoot: false, sizeBytes: 1024 },
+  ],
+};
+
+function loadClient() {
+  let definition;
+  const window = {
+    __ModuleLoader__: {
+      load(value) {
+        definition = value;
+      },
+    },
+  };
+  new Function("window", fs.readFileSync(CLIENT_PATH, "utf8"))(window);
+  assert.equal(definition.id, "dsh-session-record-recycle");
+
+  const Fragment = Symbol("Fragment");
+  const React = {
+    Fragment,
+    createElement(type, props, ...children) {
+      const value = { ...(props ?? {}) };
+      if (children.length === 1) value.children = children[0];
+      else if (children.length > 1) value.children = children;
+      return { type, props: value };
+    },
+    useEffect() {},
+    useRef(value) {
+      return { current: value };
+    },
+    useSyncExternalStore(_subscribe, getSnapshot) {
+      return getSnapshot();
+    },
+    useState(value) {
+      return [value, () => {}];
+    },
+  };
+  const required = [];
+  const plugin = definition.factory((name) => {
+    required.push(name);
+    if (name === "react") return React;
+    throw new Error(`unexpected require: ${name}`);
+  });
+  assert.deepEqual(required, ["react"]);
+  return { definition, plugin, React };
+}
+
+function textOf(node) {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (typeof node.type === "function") return textOf(node.type(node.props));
+  if (typeof node.type === "symbol") return textOf(node.props?.children);
+  return textOf(node.props?.children);
+}
+
+function containsElement(node, elementType) {
+  if (!node) return false;
+  if (Array.isArray(node)) return node.some((child) => containsElement(child, elementType));
+  if (typeof node === "string" || typeof node === "number") return false;
+  if (typeof node.type === "function") return containsElement(node.type(node.props), elementType);
+  if (node.type === elementType) return true;
+  return containsElement(node.props?.children, elementType);
+}
+
+function findNode(node, predicate) {
+  if (!node) return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findNode(child, predicate);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof node === "string" || typeof node === "number") return null;
+  if (typeof node.type === "function") return findNode(node.type(node.props), predicate);
+  if (predicate(node)) return node;
+  return findNode(node.props?.children, predicate);
+}
+
+function countNodes(node, predicate) {
+  if (!node || typeof node === "string" || typeof node === "number") return 0;
+  if (Array.isArray(node)) return node.reduce((sum, child) => sum + countNodes(child, predicate), 0);
+  if (typeof node.type === "function") return countNodes(node.type(node.props), predicate);
+  return (predicate(node) ? 1 : 0) + countNodes(node.props?.children, predicate);
+}
+
+function makeCtx({ current = "root" } = {}) {
+  const calls = {
+    clearMain: 0,
+    startSession: 0,
+    sessionsClear: 0,
+    refreshSessions: 0,
+    refreshWorkspaces: 0,
+  };
+  const ctx = {
+    uiWorkspace: {
+      mainReference: current ? { sessionId: current } : null,
+      selection: { getSnapshot: () => null },
+      clearMain() {
+        calls.clearMain += 1;
+      },
+      startSession() {
+        calls.startSession += 1;
+      },
+    },
+    sessions: {
+      list: { getSnapshot: () => null },
+      clear() {
+        calls.sessionsClear += 1;
+      },
+      refresh() {
+        calls.refreshSessions += 1;
+      },
+    },
+    workspaces: {
+      refresh() {
+        calls.refreshWorkspaces += 1;
+      },
+    },
+  };
+  return { ctx, calls };
+}
+
+function mockFetch(t, handler) {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const call = {
+      url: String(url),
+      method: init.method ?? "GET",
+      body: init.body === undefined ? undefined : JSON.parse(init.body),
+      headers: init.headers,
+      credentials: init.credentials,
+    };
+    calls.push(call);
+    const reply = await handler(call, calls.length - 1);
+    if (reply instanceof Error) throw reply;
+    const status = reply.status ?? 200;
+    const payload = reply.payload ?? { ok: true, result: reply.result };
+    return {
+      ok: reply.ok ?? (status >= 200 && status < 300),
+      status,
+      text: async () => reply.raw ?? JSON.stringify(payload),
+    };
+  };
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  return calls;
+}
+
+function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function apiPath(url) {
+  return url.startsWith(API) ? url.slice(API.length) : url;
+}
+
+function quietWarnings(t) {
+  const fn = t.mock.method(console, "warn", () => {});
+  return fn;
+}
+
+test("客户端按 ModuleLoader 形式加载，React 是唯一 require", () => {
+  const { plugin, React } = loadClient();
+  assert.deepEqual(plugin.inject, ["slots", "sessions", "workspaces", "uiWorkspace"]);
+  assert.equal(typeof plugin.apply, "function");
+  assert.equal(typeof plugin.__testing.RecycleStore, "function");
+  assert.equal(typeof plugin.__testing.getStore, "function");
+  assert.equal(typeof React.createElement, "function");
+});
+
+test("客户端声明 sessions/workspaces/uiWorkspace 注入，确认删除后清空主面板不会缺注入", () => {
+  const { plugin } = loadClient();
+  for (const service of ["sessions", "workspaces", "uiWorkspace"]) {
+    assert.ok(
+      plugin.inject.includes(service),
+      `client plugin must inject ${service} before reading it from ctx`,
+    );
+  }
+});
+
+test("formatBytes / formatTime / shortId 处理边界值", () => {
+  const { plugin } = loadClient();
+  const { formatBytes, formatTime, shortId } = plugin.__testing;
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(-1), "0 B");
+  assert.equal(formatBytes(Number.NaN), "0 B");
+  assert.equal(formatBytes(1023), "1023 B");
+  assert.equal(formatBytes(1024), "1.0 KB");
+  assert.equal(formatBytes(1536), "1.5 KB");
+  assert.equal(formatBytes(10 * 1024), "10 KB");
+  assert.equal(formatBytes(1024 * 1024), "1.0 MB");
+  assert.equal(formatTime("not-a-date"), "not-a-date");
+  assert.equal(formatTime(undefined), "");
+  assert.equal(shortId("short"), "short");
+  assert.equal(shortId("a".repeat(30)).length, 19);
+  assert.ok(shortId("a".repeat(30)).includes("…"));
+  assert.equal(shortId(undefined), "");
+});
+
+test("apply 注册三个 slot、使用稳定 id/order，并拉取 state", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url }) => {
+    assert.equal(apiPath(url), "/state");
+    return { result: STATE_WITH_ITEM };
+  });
+  const { ctx } = makeCtx();
+  const injected = [];
+  const registered = [];
+  ctx.slots = {
+    inject(name, factory) {
+      injected.push(name);
+      factory();
+    },
+    register(meta, component) {
+      registered.push({ meta, component });
+      return () => {};
+    },
+  };
+
+  plugin.apply(ctx);
+  await flush();
+
+  assert.deepEqual(injected, [
+    "sidebar.workspaces.session.menu.item",
+    "sidebar.footer.action",
+    "shell.overlay",
+  ]);
+  assert.deepEqual(
+    registered.map(({ meta }) => [meta.name, meta.id, meta.order]),
+    [
+      ["sidebar.workspaces.session.menu.item", "dsh-session-record-recycle.delete", 50],
+      ["sidebar.footer.action", "dsh-session-record-recycle.footer", 50],
+      ["shell.overlay", "dsh-session-record-recycle.overlay", 50],
+    ],
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(plugin.__testing.getStore().getSnapshot().trash.totalItems, 1);
+  plugin.__testing.getStore().dispose();
+});
+
+test("openDelete：loading → ready，传 sessionLabel，ready 后可确认", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url, method, body }) => {
+    if (apiPath(url) === "/preview") {
+      assert.equal(method, "POST");
+      assert.equal(body.sessionId, "root");
+      assert.equal(body.sessionLabel, "我的会话");
+      return { result: PLAN };
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  const promise = store.openDelete("root", "我的会话");
+  assert.equal(store.getSnapshot().dialog.phase, "loading");
+  assert.equal(store.getSnapshot().dialogError, null);
+  assert.equal(store.getSnapshot().dialog.label, "我的会话");
+  await promise;
+  assert.equal(store.getSnapshot().dialog.phase, "ready");
+  assert.equal(store.getSnapshot().dialog.plan.sessionCount, 2);
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().dialogError, null);
+  assert.equal(calls.length, 1);
+});
+
+test("openDelete：空 sessionId 不请求；服务错误进入 error 状态；断网给出可行动文案", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url }) => {
+    if (url === "/dsh-session-record-recycle/api/preview") {
+      return {
+        status: 409,
+        payload: { ok: false, error: "有会话正在运行", code: "session-active" },
+      };
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+
+  await store.openDelete("", "空");
+  assert.equal(calls.length, 0);
+  await store.openDelete("root", "会话");
+  assert.equal(store.getSnapshot().dialog.phase, "error");
+  assert.equal(store.getSnapshot().dialogError, "有会话正在运行");
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().dialog.label, "会话");
+
+  globalThis.fetch = async () => {
+    throw new TypeError("offline");
+  };
+  await store.openDelete("root", "会话");
+  assert.equal(store.getSnapshot().dialogError, "无法连接 DSH 后端。请确认应用仍在运行后重试。");
+});
+
+test("openDelete：已关闭或替换的对话框忽略迟到响应", async (t) => {
+  const { plugin } = loadClient();
+  const gate = deferred();
+  mockFetch(t, async ({ url }) => {
+    assert.equal(apiPath(url), "/preview");
+    await gate.promise;
+    return { result: PLAN };
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+
+  const p1 = store.openDelete("root", "一");
+  store.closeDialog();
+  gate.resolve();
+  await p1;
+  assert.equal(store.getSnapshot().dialog, null);
+  assert.equal(store.getSnapshot().dialogError, null);
+});
+
+test("confirmDelete：非 busy/不可删/非 ready 状态不发请求", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, () => {
+    throw new Error("should not fetch");
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  await store.confirmDelete();
+  store.emit({
+    dialog: {
+      type: "delete",
+      sessionId: "root",
+      label: "x",
+      phase: "ready",
+      plan: { ...PLAN, canDelete: false },
+    },
+  });
+  await store.confirmDelete();
+  assert.equal(calls.length, 0);
+});
+
+test("confirmDelete：成功移入回收站、清空当前会话、刷新列表并展示可撤销 Toast", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url }) => {
+    assert.equal(apiPath(url), "/move");
+    return { result: { state: STATE_WITH_ITEM, itemId: "item-1", warnings: [] } };
+  });
+  const { ctx, calls: ctxCalls } = makeCtx({ current: "sub" });
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({
+    dialog: { type: "delete", sessionId: "root", label: "测试会话", phase: "ready", plan: PLAN },
+  });
+
+  await store.confirmDelete();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].body, {
+    sessionId: "root",
+    token: TOKEN,
+    sessionLabel: "测试会话",
+  });
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.dialog, null);
+  assert.equal(snapshot.busy, false);
+  assert.equal(snapshot.trash.totalItems, 1);
+  assert.equal(snapshot.toast.text, "已移入回收站");
+  assert.equal(snapshot.toast.kind, "success");
+  assert.equal(snapshot.toast.undoId, "item-1");
+  assert.equal(snapshot.toast.view, true);
+  assert.equal(ctxCalls.clearMain, 1);
+  assert.equal(ctxCalls.sessionsClear, 1);
+  assert.equal(ctxCalls.refreshSessions, 1);
+  assert.equal(ctxCalls.refreshWorkspaces, 1);
+});
+
+test("confirmDelete：非当前会话不改变主面板；失败保留错误并允许重整", async (t) => {
+  const { plugin } = loadClient();
+  let replies = [
+    { result: { state: STATE_WITH_ITEM, itemId: "item-1", warnings: ["move-warning"] } },
+    { status: 409, payload: { ok: false, error: "会话组已变化，请重新检查", code: "preview-stale" } },
+  ];
+  mockFetch(t, () => replies.shift());
+  const { ctx, calls: ctxCalls } = makeCtx({ current: "another" });
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({
+    dialog: { type: "delete", sessionId: "root", label: "x", phase: "ready", plan: PLAN },
+  });
+
+  await store.confirmDelete();
+  assert.equal(ctxCalls.clearMain, 0);
+  assert.equal(ctxCalls.sessionsClear, 0);
+  assert.equal(store.getSnapshot().toast.detail, "有 1 条清理警告，会话已安全留在回收站。");
+  assert.deepEqual(store.getSnapshot().toast.warnings, ["move-warning"]);
+  assert.equal(store.getSnapshot().toast.sticky, true);
+
+  store.emit({
+    dialog: { type: "delete", sessionId: "root", label: "x", phase: "ready", plan: PLAN },
+  });
+  await store.confirmDelete();
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().dialog.phase, "error");
+  assert.equal(store.getSnapshot().dialogError, "会话组已变化，请重新检查");
+  assert.equal(store.getSnapshot().dialog.plan, null);
+});
+
+test("openTrash：加载态、成功、失败时保留错误；refreshState 失败静默保留旧 state", async (t) => {
+  const { plugin } = loadClient();
+  quietWarnings(t);
+  let reply = { result: STATE_WITH_ITEM };
+  let throwNetwork = false;
+  mockFetch(t, () => {
+    if (throwNetwork) throw new TypeError("offline");
+    return reply;
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  const p = store.openTrash();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().trashLoading, true);
+  await p;
+  assert.equal(store.getSnapshot().trashLoading, false);
+  assert.equal(store.getSnapshot().trash.totalItems, 1);
+  assert.equal(store.getSnapshot().dialogError, null);
+
+  throwNetwork = true;
+  await store.refreshState();
+  assert.equal(store.getSnapshot().trash.totalItems, 1);
+  await store.openTrash();
+  assert.equal(store.getSnapshot().trashLoading, false);
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().dialogError, "无法连接 DSH 后端。请确认应用仍在运行后重试。");
+});
+
+test("restoreItem：成功更新 state + Toast；失败保留回收站并报错", async (t) => {
+  const { plugin } = loadClient();
+  let reply = { result: { state: EMPTY_STATE, warnings: [] } };
+  const calls = mockFetch(t, () => reply);
+  const { ctx, calls: ctxCalls } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({ trash: STATE_WITH_ITEM, dialog: { type: "trash" } });
+
+  await store.restoreItem("item-1");
+  assert.deepEqual(calls[0].body, { id: "item-1" });
+  assert.equal(store.getSnapshot().trash.totalItems, 0);
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().toast.text, "会话已恢复");
+  assert.equal(store.getSnapshot().toast.view, undefined);
+  assert.equal(ctxCalls.refreshSessions, 1);
+  assert.equal(ctxCalls.refreshWorkspaces, 1);
+  assert.deepEqual(store.getSnapshot().toast.warnings, []);
+
+  reply = { result: { state: EMPTY_STATE, warnings: ["restore-warning"] } };
+  await store.restoreItem("item-1");
+  assert.deepEqual(store.getSnapshot().toast.warnings, ["restore-warning"]);
+  assert.equal(store.getSnapshot().toast.sticky, true);
+  store.emit({ trash: STATE_WITH_ITEM, dialog: { type: "trash" } });
+  reply = { status: 409, payload: { ok: false, error: "原位置已被占用", code: "restore-target-exists" } };
+  await store.restoreItem("item-1");
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().dialogError, "原位置已被占用");
+  assert.equal(store.getSnapshot().trash.totalItems, 1);
+});
+
+test("undoMove：成功与失败都正确结束 toastBusy；空 id 不请求", async (t) => {
+  const { plugin } = loadClient();
+  let reply = { result: { state: EMPTY_STATE, warnings: [] } };
+  const calls = mockFetch(t, () => reply);
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+
+  await store.undoMove("");
+  assert.equal(calls.length, 0);
+  store.showToast({ kind: "success", text: "已移入回收站", undoId: "item-1", view: true });
+  await store.undoMove("item-1");
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].body, { id: "item-1" });
+  assert.equal(store.getSnapshot().toastBusy, false);
+  assert.equal(store.getSnapshot().toast.text, "会话已恢复");
+  assert.equal(store.getSnapshot().toast.view, undefined);
+  assert.equal(store.getSnapshot().trash.totalItems, 0);
+
+  reply = { result: { state: EMPTY_STATE, warnings: ["undo-warning"] } };
+  await store.undoMove("item-1");
+  assert.deepEqual(store.getSnapshot().toast.warnings, ["undo-warning"]);
+  assert.equal(store.getSnapshot().toast.sticky, true);
+  reply = { status: 500, payload: { ok: false, error: "磁盘写入失败" } };
+  store.showToast({ kind: "success", text: "已移入回收站", undoId: "item-1", view: true });
+  await store.undoMove("item-1");
+  assert.equal(store.getSnapshot().toastBusy, false);
+  assert.equal(store.getSnapshot().toast.kind, "error");
+  assert.equal(store.getSnapshot().toast.text, "恢复失败");
+  assert.equal(store.getSnapshot().toast.detail, "磁盘写入失败");
+});
+
+test("purge：单条成功显示计数；单条失败保留确认框；全部部分失败汇总并回回收站", async (t) => {
+  const { plugin } = loadClient();
+  let replies = [
+    { result: { state: EMPTY_STATE, removedImageCount: 2, skippedImageCount: 0, warnings: ["purge-warning"] } },
+    { status: 409, payload: { ok: false, error: "仍有引用", code: "attachment-reference-scan-failed" } },
+    { result: { state: EMPTY_STATE, removedImageCount: 0, skippedImageCount: 0, warnings: [] } },
+    { status: 500, payload: { ok: false, error: "删除失败", code: "purge-failed" } },
+  ];
+  const calls = mockFetch(t, () => replies.shift());
+  const { ctx, calls: ctxCalls } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({ trash: STATE_WITH_ITEM, dialog: { type: "trash" } });
+
+  store.askPurge("item-1");
+  assert.equal(store.getSnapshot().dialog.type, "purge");
+  assert.equal(store.getSnapshot().dialog.scope, "item");
+  await store.confirmPurge();
+  assert.deepEqual(calls[0].body, { id: "item-1" });
+  assert.equal(store.getSnapshot().dialog, null);
+  assert.equal(store.getSnapshot().toast.text, "已永久删除会话组");
+  assert.equal(store.getSnapshot().toast.view, undefined);
+  assert.equal(store.getSnapshot().toast.detail, "另外清理了 2 个独占图片对象。 有 1 条清理警告。");
+  assert.deepEqual(store.getSnapshot().toast.warnings, ["purge-warning"]);
+  assert.equal(store.getSnapshot().toast.sticky, true);
+  assert.equal(ctxCalls.refreshSessions, 1);
+
+  const two = {
+    ...STATE_WITH_ITEM,
+    trash: [ITEM, { ...ITEM, id: "item-2", rootId: "root2", rootLabel: "另一个" }],
+    totalItems: 2,
+    totalSessions: 4,
+  };
+  store.emit({ trash: two, toast: null, dialog: { type: "trash" } });
+  store.askPurgeAll();
+  await store.confirmPurge();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(
+    store.getSnapshot().dialogError,
+    "已永久删除 1 个会话组，另有 1 个失败并保留在回收站：仍有引用",
+  );
+  assert.equal(store.getSnapshot().busy, false);
+
+  store.emit({ trash: STATE_WITH_ITEM, toast: null, dialog: { type: "trash" } });
+  store.askPurge("item-1");
+  await store.confirmPurge();
+  assert.equal(store.getSnapshot().dialog.type, "purge");
+  assert.equal(store.getSnapshot().dialogError, "删除失败");
+  assert.equal(store.getSnapshot().busy, false);
+});
+
+test("Toast：撤销入口 3 秒自动消失，普通提示 5 秒；dispose 清理定时器", (t) => {
+  const { plugin } = loadClient();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+
+  store.showToast({ kind: "success", text: "已移入回收站", undoId: "item-1" });
+  assert.equal(store.getSnapshot().toast.undoId, "item-1");
+  t.mock.timers.tick(2999);
+  assert.equal(store.getSnapshot().toast.undoId, "item-1");
+  t.mock.timers.tick(1);
+  assert.equal(store.getSnapshot().toast, null);
+
+  store.showToast({ kind: "success", text: "已恢复", detail: "无" });
+  t.mock.timers.tick(4999);
+  assert.equal(store.getSnapshot().toast.text, "已恢复");
+  t.mock.timers.tick(1);
+  assert.equal(store.getSnapshot().toast, null);
+
+  store.showToast({ kind: "success", text: "稍后消失", undoId: "item-2" });
+  store.dispose();
+  t.mock.timers.tick(3000);
+  assert.equal(store.getSnapshot().toast.text, "稍后消失");
+  t.mock.timers.reset();
+});
+
+test("有警告的 Toast 粘滞显示具体 warning，直到用户关闭；普通 Toast 仍自动消失", async (t) => {
+  const { plugin } = loadClient();
+  mockFetch(t, () => ({ result: EMPTY_STATE }));
+  const { ctx } = makeCtx();
+  ctx.slots = {
+    inject(name, factory) {
+      factory();
+    },
+    register() {
+      return () => {};
+    },
+  };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const warning = "workspace-detach-failed:root:permission denied";
+
+  store.showToast({
+    kind: "success",
+    text: "已移入回收站",
+    detail: "有 1 条清理警告，会话已安全留在回收站。",
+    warnings: [warning],
+    sticky: true,
+    undoId: "item-1",
+    view: true,
+  });
+  const overlay = plugin.__testing.OverlayRoot();
+  assert.match(textOf(overlay), /查看 1 条警告/);
+  assert.match(textOf(overlay), /workspace-detach-failed:root:permission denied/);
+  t.mock.timers.tick(60000);
+  assert.equal(store.getSnapshot().toast.warnings[0], warning);
+  store.dismissToast();
+  assert.equal(store.getSnapshot().toast, null);
+
+  store.showToast({ kind: "success", text: "没有警告", warnings: [], sticky: false });
+  t.mock.timers.tick(5000);
+  assert.equal(store.getSnapshot().toast, null);
+  t.mock.timers.reset();
+});
+
+test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的确认与回收站面板", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url, body }) => {
+    if (apiPath(url) === "/state") return { result: STATE_WITH_ITEM };
+    if (apiPath(url) === "/preview") {
+      assert.deepEqual(body, { sessionId: "root", sessionLabel: "测试会话" });
+      return { result: PLAN };
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  const { ctx } = makeCtx();
+  const injected = [];
+  ctx.slots = {
+    inject(name, factory) {
+      injected.push(name);
+      factory();
+    },
+    register() {
+      return () => {};
+    },
+  };
+  plugin.apply(ctx);
+  await flush();
+  const { getStore, SessionMenuItemRow, FooterAction, OverlayRoot } = plugin.__testing;
+  const store = getStore();
+  t.after(() => store.dispose());
+
+  let closed = 0;
+  const item = SessionMenuItemRow({
+    sessionId: "root",
+    displayTitle: "测试会话",
+    close: () => {
+      closed += 1;
+    },
+  });
+  assert.equal(item.type, "button");
+  assert.equal(item.props.role, "menuitem");
+  assert.match(textOf(item), /移入回收站…/);
+  assert.doesNotMatch(textOf(item), /删除会话/);
+  assert.equal(containsElement(item, "svg"), true);
+  assert.equal(item.props["data-dsr-action"], "delete-session");
+  item.props.onClick();
+  assert.equal(closed, 1);
+  await flush();
+  assert.equal(apiPath(calls.at(-1).url), "/preview");
+  assert.equal(store.getSnapshot().dialog.phase, "ready");
+
+  const overlay = OverlayRoot();
+  assert.match(textOf(overlay), /将会话移入回收站/);
+  assert.match(textOf(overlay), /移入回收站/);
+  assert.match(
+    textOf(overlay),
+    /将把此会话移入回收站。第一次确认不会永久删除，之后可从回收站恢复。/,
+  );
+  assert.doesNotMatch(textOf(overlay), /共 \d+ 个会话|查看 \d+ 个 subagent/);
+  assert.match(textOf(overlay), /若有 subagent 后代，会一并移入回收站/);
+  store.emit({
+    dialog: {
+      type: "delete",
+      sessionId: "root",
+      label: "单会话",
+      phase: "ready",
+      plan: {
+        ...PLAN,
+        sessionIds: ["root"],
+        sessionCount: 1,
+        subagentCount: 0,
+        members: [PLAN.members[0]],
+      },
+    },
+  });
+  const singleText = textOf(OverlayRoot());
+  assert.match(singleText, /将把此会话移入回收站。第一次确认不会永久删除/);
+  assert.doesNotMatch(singleText, /共 \d+ 个会话|查看 \d+ 个 subagent|没有 subagent 后代/);
+  store.emit({
+    dialog: { type: "delete", sessionId: "root", label: "测试会话", phase: "ready", plan: PLAN },
+  });
+  store.askPurge("item-1");
+  const purgeOverlay = OverlayRoot();
+  const purgeText = textOf(purgeOverlay);
+  assert.match(purgeText, /确认永久删除会话？/);
+  assert.match(purgeText, /将永久删除“测试会话”会话。/);
+  assert.match(purgeText, /此操作不可恢复，删除后将无法再恢复。/);
+  assert.doesNotMatch(purgeText, /的 2 个会话|将清理这些会话|始终不会删除|投影缓存|workspace 记账/);
+  assert.equal(Boolean(findNode(purgeOverlay, (node) => node.props?.className === "dsr-kicker")), false);
+  store.askPurgeAll();
+  const purgeAllText = textOf(OverlayRoot());
+  assert.match(purgeAllText, /确认永久删除回收站内的全部会话？/);
+  assert.match(purgeAllText, /将永久删除回收站内 1 个会话组（共 2 个会话）。/);
+  assert.match(purgeAllText, /始终不会删除：工作区文件、用户原图、普通文件附件、其他会话共享的图片。/);
+  const footer = FooterAction({ wide: true });
+  assert.equal(footer.type, "button");
+  assert.equal(footer.props["aria-label"], "会话回收站（1）");
+  assert.match(textOf(footer), /会话回收站/);
+  const rail = FooterAction({ wide: false });
+  assert.match(rail.props.className, /rail/);
+  store.emit({ dialog: null, trash: EMPTY_STATE });
+  const emptyFooter = FooterAction({ wide: true });
+  assert.equal(emptyFooter.type, "button");
+  assert.equal(emptyFooter.props["aria-label"], "会话回收站（0）");
+  assert.match(textOf(emptyFooter), /会话回收站/);
+  assert.match(textOf(emptyFooter), /0/);
+  const emptyRail = FooterAction({ wide: false });
+  assert.equal(emptyRail.type, "button");
+  assert.equal(emptyRail.props["aria-label"], "会话回收站（0）");
+
+  store.emit({ dialog: { type: "trash" }, trash: STATE_WITH_ITEM, trashLoading: false });
+  const trashTree = OverlayRoot();
+  assert.match(textOf(trashTree), /会话回收站/);
+  assert.match(textOf(trashTree), /测试会话/);
+  assert.match(textOf(trashTree), /彻底删除/);
+  assert.match(textOf(trashTree), /清空回收站/);
+  assert.equal(containsElement(trashTree, "style"), true);
+
+  // 回收站每个会话项是“左信息、右操作”的双列，操作不另起一行。
+  const trashItem = findNode(trashTree, (node) => node.props?.className === "dsr-trash-item");
+  assert.ok(trashItem, "trash item should render");
+  const directChildren = trashItem.props.children;
+  assert.deepEqual(
+    directChildren.map((child) => child.props.className),
+    ["dsr-trash-main", "dsr-item-actions"],
+  );
+  const title = findNode(trashItem, (node) => node.props?.className === "dsr-trash-title");
+  assert.equal(title.type, "h3");
+  assert.equal(title.props.title, "测试会话");
+  assert.equal(textOf(title), "测试会话");
+  const meta = findNode(trashItem, (node) => node.props?.className?.includes("dsr-trash-meta"));
+  assert.match(textOf(meta), /2 个会话 · 约 2\.0 KB · .* 删除$/);
+  const actions = findNode(trashItem, (node) => node.props?.className === "dsr-item-actions");
+  assert.equal(actions.props.children.length, 2);
+  assert.deepEqual(actions.props.children.map((button) => textOf(button)), ["恢复", "彻底删除"]);
+
+  const css = findNode(trashTree, (node) => node.type === "style").props.dangerouslySetInnerHTML.__html;
+  assert.match(css, /\.dsr-trash-item \{[^}]*display: flex;[^}]*align-items: center;/);
+  assert.match(css, /\.dsr-trash-main \{[^}]*min-width: 0;/);
+  assert.match(css, /\.dsr-item-actions \{[^}]*flex: 0 0 auto;/);
+  assert.match(css, /\.dsr-btn--small \{ min-height: 30px;/);
+  assert.match(css, /@media \(max-width: 430px\) \{[\s\S]*?\.dsr-item-actions \{ flex-direction: column;/);
+  assert.doesNotMatch(css, /\.dsr-trash-head/);
+});
+
+test("回收站本地分页：20 条/页、按删除时间倒序、页码会夹紧", async (t) => {
+  const { plugin } = loadClient();
+  mockFetch(t, () => ({ result: EMPTY_STATE }));
+  const { ctx } = makeCtx();
+  ctx.slots = {
+    inject(name, factory) {
+      factory();
+    },
+    register() {
+      return () => {};
+    },
+  };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+
+  const items = Array.from({ length: 45 }, (_, i) => ({
+    ...ITEM,
+    id: `item-${i}`,
+    rootId: `root-${i}`,
+    rootLabel: `会话 ${i}`,
+    deletedAt: new Date(Date.UTC(2026, 11, 20, 0, i)).toISOString(),
+  }));
+  const state = { trash: items, totalItems: 45, totalSessions: 45, totalBytes: 45 * 2048 };
+  store.emit({ dialog: { type: "trash" }, trash: state, trashLoading: false, trashPage: 0 });
+
+  let tree = plugin.__testing.OverlayRoot();
+  let text = textOf(tree);
+  assert.equal(countNodes(tree, (node) => node.props?.className === "dsr-trash-item"), 20);
+  assert.match(text, /共 45 个会话组/);
+  assert.match(text, /第 1 \/ 3 页/);
+  assert.match(text, /会话 44/);
+  assert.doesNotMatch(text, /会话 24/);
+  assert.equal(
+    findNode(tree, (node) => node.props?.className === "dsr-trash-scroll").props.tabIndex,
+    0,
+  );
+  const css = findNode(tree, (node) => node.type === "style").props.dangerouslySetInnerHTML.__html;
+  assert.match(css, /\.dsr-dialog--trash \{ display: flex; flex-direction: column; overflow: hidden; \}/);
+  assert.match(css, /\.dsr-trash-scroll \{[^}]*overflow-y: auto;/);
+  assert.match(css, /\.dsr-pager \{/);
+
+  const next = findNode(tree, (node) => node.type === "button" && textOf(node) === "下一页");
+  assert.equal(next.props.disabled, false);
+  next.props.onClick();
+  assert.equal(store.getSnapshot().trashPage, 1);
+  tree = plugin.__testing.OverlayRoot();
+  text = textOf(tree);
+  assert.match(text, /第 2 \/ 3 页/);
+  assert.match(text, /会话 24/);
+  assert.doesNotMatch(text, /会话 44/);
+  findNode(tree, (node) => node.type === "button" && textOf(node) === "下一页").props.onClick();
+  assert.equal(store.getSnapshot().trashPage, 2);
+  tree = plugin.__testing.OverlayRoot();
+  assert.equal(
+    findNode(tree, (node) => node.type === "button" && textOf(node) === "下一页").props.disabled,
+    true,
+  );
+  assert.equal(
+    findNode(tree, (node) => node.type === "button" && textOf(node) === "上一页").props.disabled,
+    false,
+  );
+  assert.equal(countNodes(tree, (node) => node.props?.className === "dsr-trash-item"), 5);
+
+  store.setTrashPage(99);
+  assert.equal(store.getSnapshot().trashPage, 2);
+  store.setTrashPage(-1);
+  assert.equal(store.getSnapshot().trashPage, 0);
+
+  // 最后一页的条目被删空后，界面自动夹回存在的页；页码状态也能被纠正。
+  store.setTrashPage(2);
+  store.emit({ trash: { trash: items.slice(0, 20), totalItems: 20, totalSessions: 20, totalBytes: 20 * 2048 } });
+  tree = plugin.__testing.OverlayRoot();
+  text = textOf(tree);
+  assert.match(text, /会话 19/);
+  assert.doesNotMatch(text, /第 3 \/ 3 页/);
+  assert.equal(findNode(tree, (node) => node.props?.className === "dsr-pager"), null);
+  store.setTrashPage(2);
+  assert.equal(store.getSnapshot().trashPage, 0);
+});
+
+test("回收站本地分页：重新打开回到第一页，恢复使末页消失后自动回退", async (t) => {
+  const { plugin } = loadClient();
+  const items = Array.from({ length: 21 }, (_, i) => ({
+    ...ITEM,
+    id: `item-${i}`,
+    rootId: `root-${i}`,
+    rootLabel: `会话 ${i}`,
+    deletedAt: new Date(Date.UTC(2026, 11, 20, 0, i)).toISOString(),
+  }));
+  const makeState = (range) => ({
+    trash: range,
+    totalItems: range.length,
+    totalSessions: range.length,
+    totalBytes: range.length * 2048,
+  });
+  mockFetch(t, ({ url }) => {
+    if (apiPath(url) === "/state") return { result: makeState(items) };
+    if (apiPath(url) === "/restore") return { result: { state: makeState(items.slice(0, 20)), warnings: [] } };
+    throw new Error(`unexpected ${url}`);
+  });
+  const { ctx } = makeCtx();
+  ctx.slots = {
+    inject(name, factory) {
+      factory();
+    },
+    register() {
+      return () => {};
+    },
+  };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+
+  await store.openTrash();
+  assert.equal(store.getSnapshot().trashPage, 0);
+  store.setTrashPage(1);
+  assert.equal(store.getSnapshot().trashPage, 1);
+  await store.openTrash();
+  assert.equal(store.getSnapshot().trashPage, 0);
+
+  store.setTrashPage(1);
+  await store.restoreItem("item-20");
+  assert.equal(store.getSnapshot().trashPage, 0);
+  assert.equal(store.getSnapshot().trash.totalItems, 20);
+});
