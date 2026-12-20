@@ -783,7 +783,7 @@ window.__ModuleLoader__.load({
                 h(
                   "p",
                   { className: "dsr-lead" },
-                  "将把此会话移入回收站。第一次确认不会永久删除，之后可从回收站恢复。",
+                  "将把此会话移入回收站。之后可从回收站恢复或彻底删除。",
                 ),
                 h(
                   "div",
@@ -796,9 +796,6 @@ window.__ModuleLoader__.load({
                   h("div", { className: "dsr-meta" },
                     `约 ${formatBytes(plan.totalBytes)}`,
                   ),
-                ),
-                h("p", { className: "dsr-muted dsr-tiny" },
-                  "若有 subagent 后代，会一并移入回收站；不包含 fork、side 或 rewind 会话；不会修改工作区文件。",
                 ),
               )
             : h(

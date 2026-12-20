@@ -716,10 +716,10 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   assert.match(textOf(overlay), /移入回收站/);
   assert.match(
     textOf(overlay),
-    /将把此会话移入回收站。第一次确认不会永久删除，之后可从回收站恢复。/,
+    /将把此会话移入回收站。之后可从回收站恢复或彻底删除。/,
   );
   assert.doesNotMatch(textOf(overlay), /共 \d+ 个会话|查看 \d+ 个 subagent/);
-  assert.match(textOf(overlay), /若有 subagent 后代，会一并移入回收站/);
+  assert.doesNotMatch(textOf(overlay), /若有 subagent 后代|不包含 fork、side 或 rewind 会话|不会修改工作区文件/);
   store.emit({
     dialog: {
       type: "delete",
@@ -736,8 +736,8 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
     },
   });
   const singleText = textOf(OverlayRoot());
-  assert.match(singleText, /将把此会话移入回收站。第一次确认不会永久删除/);
-  assert.doesNotMatch(singleText, /共 \d+ 个会话|查看 \d+ 个 subagent|没有 subagent 后代/);
+  assert.match(singleText, /将把此会话移入回收站。之后可从回收站恢复或彻底删除。/);
+  assert.doesNotMatch(singleText, /共 \d+ 个会话|查看 \d+ 个 subagent|没有 subagent 后代|若有 subagent 后代|不包含 fork、side 或 rewind 会话|不会修改工作区文件/);
   store.emit({
     dialog: { type: "delete", sessionId: "root", label: "测试会话", phase: "ready", plan: PLAN },
   });
