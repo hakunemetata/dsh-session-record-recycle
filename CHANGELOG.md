@@ -27,9 +27,9 @@
 
 ### Changed
 
-- The delete confirmation now says「将把此会话移入回收站」. It no longer shows
-  a session count or an expandable subagent member list; a short note still
-  explains that subagent descendants move with the session.
+- The delete confirmation now says「将把此会话移入回收站。之后可从回收站恢复或彻底删除。」.
+  It no longer shows a session count, an expandable subagent member list, or
+  the subagent/fork/workspace scope note.
 - The move-to-recycle toast now auto-dismisses after 3 seconds instead of 10.
 - The single-session permanent-delete confirmation now only shows the target
   session name and the two-sentence irreversibility warning.
