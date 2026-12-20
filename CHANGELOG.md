@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1] - 2026-12-20
+
+### Changed
+
+- The README installation section no longer says the package is not yet on npm.
+- The release is published from a `v1.0.1` tag through GitHub Actions OIDC
+  Trusted Publishing and carries npm provenance.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

@@ -8,7 +8,7 @@
 
 ## 快速开始
 
-安装（发布到 npm 后）：
+安装：
 
 ```bash
 dsh plugin add dsh-session-record-recycle
