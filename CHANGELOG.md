@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2] - 2026-12-22
+
+### Fixed
+
+- Correct the README installation command to include the required
+  `--profile <name>` argument.
+
 ## [1.0.1] - 2026-12-20
 
 ### Changed
