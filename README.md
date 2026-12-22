@@ -11,8 +11,10 @@
 安装：
 
 ```bash
-dsh plugin add dsh-session-record-recycle
+dsh plugin --profile <name> add dsh-session-record-recycle
 ```
+
+`<name>` 是当前 DSH profile 名（例如 `desktop`）。
 
 本地开发与测试：
 
