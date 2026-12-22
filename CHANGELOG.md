@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.4] - 2026-12-22
+
+### Fixed
+
+- Fix the recycle-bin list not scrolling when it overflows. The description
+  wrapper is now constrained as a flex column, so only the list scrolls and
+  the title, summary, pager, and footer stay fixed.
+- Add a regression assertion for the flex layout constraint.
+
 ## [1.0.3] - 2026-12-22
 
 ### Changed

@@ -850,6 +850,7 @@ test("回收站本地分页：20 条/页、按删除时间倒序、页码会夹�
   );
   const css = findNode(tree, (node) => node.type === "style").props.dangerouslySetInnerHTML.__html;
   assert.match(css, /\.dsr-dialog--trash \{ display: flex; flex-direction: column; overflow: hidden; \}/);
+  assert.match(css, /\.dsr-dialog--trash > #dsr-dialog-description \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*flex: 1 1 auto;[^}]*min-height: 0;/);
   assert.match(css, /\.dsr-trash-scroll \{[^}]*overflow-y: auto;/);
   assert.match(css, /\.dsr-pager \{/);
 
