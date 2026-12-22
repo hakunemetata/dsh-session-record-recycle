@@ -60,7 +60,7 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 回收站面板使用纯客户端本地分页：`state` 和各类 mutation 的响应本来就返回完整条目数组，`paginateTrash` 只在客户端取当前页；不增加服务端分页协议。条目按 `deletedAt` 倒序（相同时按 `id`）排序，每页 20 条，界面只为当前页渲染 `.dsr-trash-item`，这样条目的 DOM 节点数不随回收站总量增长。
 
-`.dsr-dialog--trash` 使用 flex 布局：标题、说明、分页条、底部按钮固定，只有中间 `.dsr-trash-scroll` 滚动（可聚焦，`tabIndex=0`），因此翻页和滚动不会把「清空回收站」「关闭」滚出视野。页码状态保存在客户端的 `trashPage`，被夹紧到存在的页；恢复或彻底删除使末页消失后自动回退到最后一页，`openTrash()` 每次重新打开都回到第 1 页。该状态不进入 Host 的 `state()` 快照。
+`.dsr-dialog--trash` 使用 flex 布局：标题、说明、分页条、底部按钮固定，只有中间 `.dsr-trash-scroll` 滚动（可聚焦，`tabIndex=0`），因此翻页和滚动不会把「清空回收站」「关闭」滚出视野。`#dsr-dialog-description` 本身也必须设为 `display:flex; flex-direction:column; flex:1 1 auto; min-height:0` 的列容器，其余子项 `flex:0 0 auto`；否则滚动容器会被内容撑高，`overflow-y:auto` 没有可滚动的高度。页码状态保存在客户端的 `trashPage`，被夹紧到存在的页；恢复或彻底删除使末页消失后自动回退到最后一页，`openTrash()` 每次重新打开都回到第 1 页。该状态不进入 Host 的 `state()` 快照。
 
 ### 移入回收站
 

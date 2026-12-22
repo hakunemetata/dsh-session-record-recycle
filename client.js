@@ -1113,7 +1113,9 @@ window.__ModuleLoader__.load({
   font-size: 14px; line-height: 22px; outline: none;
 }
 .dsr-dialog--trash { display: flex; flex-direction: column; overflow: hidden; }
-.dsr-dialog--trash > :not(.dsr-trash-scroll) { flex: 0 0 auto; }
+.dsr-dialog--trash > header, .dsr-dialog--trash > footer { flex: 0 0 auto; }
+.dsr-dialog--trash > #dsr-dialog-description { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dsr-dialog--trash > #dsr-dialog-description > :not(.dsr-trash-scroll) { flex: 0 0 auto; }
 .dsr-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .dsr-kicker { margin: 0 0 4px; color: var(--dsw-alias-label-tertiary, #667085); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .dsr-dialog h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
