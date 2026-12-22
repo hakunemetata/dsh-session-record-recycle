@@ -1009,3 +1009,36 @@ test("自动重试：startCleanupRetries 启动时立即处理到期队列，sto
   }
   assert.equal(fresh.cleanupRetryTimer, null);
 });
+
+test("卸载清空：按原 purge 逻辑清空所有条目，卸载后 ctx 服务消失仍用已捕获的投影缓存", async (t) => {
+  const world = await newWorld(t);
+  const image = await addImageObject(world, "uninstall-wipe-image");
+  const root = await addSession(world, {
+    id: "root",
+    lines: [imageReference(image.hash)],
+  });
+  const second = await addSession(world, { id: "second" });
+  for (const id of ["root", "second"]) {
+    const preview = await world.service.preview(id);
+    await world.service.moveToTrash(id, preview.token);
+  }
+  assert.equal((await world.service.state()).totalItems, 2);
+
+  let purgeCalls = 0;
+  const purge = world.service.purge.bind(world.service);
+  world.service.purge = async (id) => {
+    purgeCalls += 1;
+    return purge(id);
+  };
+  const wipe = world.service.startUninstallWipe();
+  assert.equal(world.service.startUninstallWipe(), wipe);
+  // 模拟卸载后插件上下文销毁：之后不能再从 ctx 取 sessionProjectionCache。
+  world.ctx.sessionProjectionCache = undefined;
+  await wipe;
+
+  assert.equal(purgeCalls, 2);
+  assert.equal((await world.service.state()).totalItems, 0);
+  assert.equal(await exists(root.dir), false);
+  assert.equal(await exists(second.dir), false);
+  assert.equal(await exists(image.objectPath), false);
+});
