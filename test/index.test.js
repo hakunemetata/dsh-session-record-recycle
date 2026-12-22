@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { apply as applyPlugin } from "../index.js";
-import { addSession, createWorld, exists } from "./helpers.js";
+import { addImageObject, addSession, createWorld, exists, imageReference } from "./helpers.js";
 
 const API_PREFIX = "/dsh-session-record-recycle/api";
 const OWNER = { principal: { kind: "owner" } };
@@ -36,9 +36,16 @@ async function setupServer(t, { connection } = {}) {
   const world = await createWorld();
   t.after(() => world.cleanup());
   const routes = [];
+  const listeners = new Map();
   const ctx = {
     ...world.ctx,
     ...(connection === undefined ? {} : { connection }),
+    on(event, listener) {
+      const registered = listeners.get(event) ?? new Set();
+      registered.add(listener);
+      listeners.set(event, registered);
+      return () => registered.delete(listener);
+    },
     effect(callback) {
       const dispose = callback();
       return dispose;
@@ -52,7 +59,10 @@ async function setupServer(t, { connection } = {}) {
   };
   applyPlugin(ctx, world.serviceOptions);
   assert.equal(routes.length, 1);
-  return { world, ctx, route: routes[0], routes };
+  const fire = (event, payload) => {
+    for (const listener of listeners.get(event) ?? []) listener(payload);
+  };
+  return { world, ctx, route: routes[0], routes, fire };
 }
 
 async function call(route, options = {}) {
@@ -81,6 +91,14 @@ async function call(route, options = {}) {
     json = undefined;
   }
   return { status: res.status, headers: res.headers, body: json, text: res.text };
+}
+
+async function waitFor(check) {
+  for (let i = 0; i < 200; i += 1) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail("condition was not met before timeout");
 }
 
 test("apply 注册 owner 鉴权的 prefix 路由", async (t) => {
@@ -332,4 +350,79 @@ test("GET state 忽略查询串，错误响应也不缓存且是 JSON", async (t
   const missing = await call(route, { url: `${API_PREFIX}/missing` });
   assert.equal(missing.headers["cache-control"], "no-store");
   assert.match(missing.headers["content-type"], /^application\/json/);
+});
+
+test("卸载事件：只有本包的 remove/remove started 会异步清空回收站", async (t) => {
+  const { world, route, fire } = await setupServer(t);
+  const image = await addImageObject(world, "uninstall-by-remove-event");
+  await addSession(world, {
+    id: "root",
+    lines: [imageReference(image.hash)],
+  });
+  const preview = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/preview`,
+    body: { sessionId: "root" },
+  });
+  const moved = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/move`,
+    body: { sessionId: "root", token: preview.body.result.token },
+  });
+  assert.equal(moved.body.result.state.totalItems, 1);
+
+  const operation = {
+    id: "op-1",
+    reason: "remove",
+    stage: "remove",
+    target: "dsh-session-record-recycle",
+    phase: "started",
+  };
+  for (const ignored of [
+    { ...operation, phase: "settled" },
+    { ...operation, reason: "plugin" },
+    { ...operation, target: "another-plugin" },
+  ]) {
+    fire("plugin-manager/operation", ignored);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await call(route)).body.result.totalItems, 1);
+  assert.equal(await exists(image.objectPath), true);
+
+  fire("plugin-manager/operation", operation);
+  await waitFor(async () => (await call(route)).body.result.totalItems === 0);
+  await waitFor(async () => !(await exists(image.objectPath)));
+});
+
+test("插件更新：官方 update-state 的 removing/restoring 不会触发回收站清空", async (t) => {
+  const { world, route, fire } = await setupServer(t);
+  await addSession(world, { id: "root" });
+  const preview = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/preview`,
+    body: { sessionId: "root" },
+  });
+  await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/move`,
+    body: { sessionId: "root", token: preview.body.result.token },
+  });
+
+  const operation = {
+    id: "op-update",
+    reason: "remove",
+    stage: "remove",
+    target: "dsh-session-record-recycle",
+    phase: "started",
+  };
+  for (const step of ["removing", "restoring"]) {
+    fire("plugin-manager/update-state", { requestId: `update-${step}`, step });
+    fire("plugin-manager/operation", operation);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await call(route)).body.result.totalItems, 1);
+  }
+
+  // update-state 标志应在下一个 task 自动过期，之后真正的卸载仍必须清空。
+  fire("plugin-manager/operation", operation);
+  await waitFor(async () => (await call(route)).body.result.totalItems === 0);
 });

@@ -88,6 +88,14 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 **早返回不等于图片清理成功**：`purge` 的 HTTP 早结果不包含后台最终计数/警告；用户已在确认框同意永久删除，manifest 提交和目录删除才是不可逆提交点。若后台引用扫描失败，会保守保留图片并记录 warning，不会误删共享对象。
 
+### 卸载时清空
+
+Host 入口监听插件管理器事件，不阻塞管理器的流程：
+
+- `plugin-manager/update-state` 的 `removing` / `restoring` 步骤表示这是 `updateBundle` 内部调用 `removeBundle`。插件为此设置一个只在当前 task 有效的忽略标记（`setTimeout(0)` 自动清除，避免没有后续 remove 的 `restoring` 把标记留到以后），紧接着同一 target 的 remove 操作被跳过，因此插件更新/重载不会清空回收站。
+- 其余 `plugin-manager/operation` 中 `phase === "started"`、`reason === "remove"`、`stage === "remove"` 且 `target` 为本插件名的操作视为卸载开始。入口调用 `startUninstallWipe()`：在启动时捕获 `sessionProjectionCache`（随后插件上下文会被销毁），按现有串行队列对 manifest 中的每个 item 逐条调用 `purge`，并等待其后台清理；重复事件共享同一个 promise。单项失败只记录 `console.warn`，继续处理其他条目。常规清理复用 `purge` 的 journal、投影缓存 tombstone、附件引用扫描、独占图片删除和 `cleanup-backlog` 自动重试语义。
+- 限制：`removeBundle` 的 `started` 事件发出后若卸载操作失败，已经开始或完成的清理不会回滚；通过其他途径直接调用 `updateBundle` 而未传 `requestId` 时不会产生 `update-state`，这种更新无法从操作事件上与卸载区分。只清空回收站 manifest 中的条目；普通工作区文件、原图和其他会话共享的对象仍然不删。
+
 ## 附件引用格式
 
 DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DSH_HOME>/attachments/v1/objects/<hash[0..2]>/<hash>`。本插件：
@@ -131,8 +139,8 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `test/path-guard.test.js`：两层目录边界、symlink、路径越界、哈希对象路径。
 - `test/manifest.test.js`：清单读写、0600 权限、坏清单拒绝、根/成员映射与字段校验、无临时文件残留。
 - `test/attachments.test.js`：zstd/JSONL 读取、结构引用扫描、storages 扫描、独占对象删除的安全条件。
-- `test/service.test.js`：preview/move/restore/purge 全流程、活动判断（含 flush 后重新检查）、事务回滚、workspace 状态、manifest 损坏、扫描 fail-closed、共享图片保留、投影缓存 tombstone、以及八种崩溃恢复路径和缺失 activity waterfall 的 fail-closed 行为。
-- `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路。
+- `test/service.test.js`：preview/move/restore/purge 全流程、活动判断（含 flush 后重新检查）、事务回滚、workspace 状态、manifest 损坏、扫描 fail-closed、共享图片保留、投影缓存 tombstone、卸载清空（含上下文销毁后的服务捕获）、以及八种崩溃恢复路径和缺失 activity waterfall 的 fail-closed 行为。
+- `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路，以及 `plugin-manager/operation` / `update-state` 的卸载清空与更新屏蔽。
 - `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末日页回退、焦点与滚动容器样式）。
 
-当前基线：105 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线：108 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。

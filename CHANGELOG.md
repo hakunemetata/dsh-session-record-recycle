@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.3] - 2026-12-22
+
+### Changed
+
+- Uninstalling the plugin now asynchronously empties its recycle bin with the
+  existing purge flow. Updating or reloading the plugin does not trigger the
+  cleanup. The cleanup uses the captured projection-cache service because the
+  plugin context is gone while it is still running.
+- Add 108 tests including uninstall-event handling and update suppression.
+
 ## [1.0.2] - 2026-12-22
 
 ### Fixed
