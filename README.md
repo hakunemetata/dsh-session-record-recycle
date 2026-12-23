@@ -16,6 +16,8 @@ dsh plugin --profile <name> add dsh-session-record-recycle
 
 `<name>` 是当前 DSH profile 名（例如 `desktop`）。
 
+> **请通过插件详情页的「版本 → 更新」入口升级，不要卸载后重装。** 卸载会异步清空回收站；若需保留回收站中的会话，请先恢复再卸载。
+
 本地开发与测试：
 
 ```bash

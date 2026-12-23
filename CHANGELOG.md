@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.5] - 2026-12-24
+
+### Documentation
+
+- Warn in Quick Start to upgrade through the plugin detail's Version → Update
+  entry rather than uninstalling and reinstalling. Uninstalling empties the
+  recycle bin; restore any sessions you want to keep before uninstalling.
+
 ## [1.0.4] - 2026-12-22
 
 ### Fixed
