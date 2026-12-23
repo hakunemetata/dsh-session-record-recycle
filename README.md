@@ -4,7 +4,7 @@
 
 ![将会话移入回收站的确认对话框](assets/screenshot-delete-dialog.png)
 
-> 社区插件，不是 DeepSeek Harness 官方组件。当前支持 DSH `0.3.0-rc.4` / `0.3.0-rc.5` 的 JSONL v4 会话；升级 DSH 后请先跑测试并验证。
+> 社区插件，不是 DeepSeek Harness 官方组件。要求 DSH `>=0.3.0-rc.4`（已实测 `0.3.0-rc.4` / `0.3.0-rc.5`），处理 JSONL v4 会话；升级 DSH 后请先跑测试并验证。
 
 ## 快速开始
 

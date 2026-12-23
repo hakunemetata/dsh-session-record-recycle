@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.7] - 2026-12-24
+
+### Changed
+
+- Relax `engines.dsh` from `^0.3.0-rc.4` to `>=0.3.0-rc.4` following the
+  broader range convention used by popular dsh-market plugins. This removes the
+  `<0.4.0` upper bound so future DSH releases are accepted without another
+  package release; compatibility is still validated by CI before publishing.
+
 ## [1.0.6] - 2026-12-24
 
 ### Fixed
