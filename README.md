@@ -4,7 +4,7 @@
 
 ![将会话移入回收站的确认对话框](assets/screenshot-delete-dialog.png)
 
-> 社区插件，不是 DeepSeek Harness 官方组件。当前只支持 DSH `0.3.0-rc.4` 的 JSONL v4 会话；升级 DSH 后请先跑测试并验证。
+> 社区插件，不是 DeepSeek Harness 官方组件。当前支持 DSH `0.3.0-rc.4` / `0.3.0-rc.5` 的 JSONL v4 会话；升级 DSH 后请先跑测试并验证。
 
 ## 快速开始
 
@@ -29,7 +29,7 @@ npm test
 - 用 DSH 的 `plugin_manager` 执行 `install_bundle`，目标为本仓库所在目录。
 - 安装后确认 `application: applied`。本机环境还有一个与本插件无关的 `subagent-acp` 缺包警告。
 
-当前验证基线：DSH `0.3.0-rc.4`、Node `v24.22.3`。
+当前验证基线：DSH `0.3.0-rc.5`、Node `v24.22.3`。
 
 ## 使用
 
