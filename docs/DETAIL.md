@@ -96,6 +96,8 @@ Host 入口监听插件管理器事件，不阻塞管理器的流程：
 - 其余 `plugin-manager/operation` 中 `phase === "started"`、`reason === "remove"`、`stage === "remove"` 且 `target` 为本插件名的操作视为卸载开始。入口调用 `startUninstallWipe()`：在启动时捕获 `sessionProjectionCache`（随后插件上下文会被销毁），按现有串行队列对 manifest 中的每个 item 逐条调用 `purge`，并等待其后台清理；重复事件共享同一个 promise。单项失败只记录 `console.warn`，继续处理其他条目。常规清理复用 `purge` 的 journal、投影缓存 tombstone、附件引用扫描、独占图片删除和 `cleanup-backlog` 自动重试语义。
 - 限制：`removeBundle` 的 `started` 事件发出后若卸载操作失败，已经开始或完成的清理不会回滚；通过其他途径直接调用 `updateBundle` 而未传 `requestId` 时不会产生 `update-state`，这种更新无法从操作事件上与卸载区分。只清空回收站 manifest 中的条目；普通工作区文件、原图和其他会话共享的对象仍然不删。
 
+用户升级时应通过插件详情页的「版本 → 更新」入口操作，不要卸载后重装。卸载会清空回收站；若需保留其中的会话，请先在回收站面板里恢复，再卸载。
+
 ## 附件引用格式
 
 DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DSH_HOME>/attachments/v1/objects/<hash[0..2]>/<hash>`。本插件：
