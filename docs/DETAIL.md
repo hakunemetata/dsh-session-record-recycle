@@ -119,7 +119,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 
 ## 版本与失败语义
 
-- 仅支持 DSH `0.3.0-rc.4`、JSONL session format version 4 且 `formatStatus === "current"` 的会话。拒绝非 JSONL location、非绝对路径、损坏的压缩日志与非当前格式。
+- 仅支持 DSH `^0.3.0-rc.4`（已在 `0.3.0-rc.4` 与 `0.3.0-rc.5` 验证）、JSONL session format version 4 且 `formatStatus === "current"` 的会话。拒绝非 JSONL location、非绝对路径、损坏的压缩日志与非当前格式。
 - DSH 当前没有公开的"删除会话"API；插件使用 Host 服务、文件布局与受控的 runtime 内部状态。因此检测到不支持的存储布局时就明确阻止，而不是尝试猜结构。
 - 操作在服务实例内串行排队；两次相同确认只有第一次成功。没有跨 Host 进程锁，不承诺并发多实例同时操作同一 profile 的正确性。
 - 活动检查与 live session 释放之间、附件最终引用扫描与 unlink 之间仍存在理论上的 TOCTOU 窗口：DSH 没有公开的全局删除锁/原子 GC。插件在 flush 前后重新检查，并保守拒绝或保留图片；如另一进程/新轮次恰好在写入窗口内出现，不能提供数据库事务级的保证。

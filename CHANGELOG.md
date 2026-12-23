@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.6] - 2026-12-24
+
+### Fixed
+
+- Widen `engines.dsh` from exact `0.3.0-rc.4` to `^0.3.0-rc.4` so the plugin
+  also loads on DSH `0.3.0-rc.5` after upgrading DSH. Compatibility notes now
+  cover both versions.
+
 ## [1.0.5] - 2026-12-24
 
 ### Documentation
