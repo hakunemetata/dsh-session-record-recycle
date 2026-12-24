@@ -60,7 +60,9 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 回收站面板使用纯客户端本地分页：`state` 和各类 mutation 的响应本来就返回完整条目数组，`paginateTrash` 只在客户端取当前页；不增加服务端分页协议。条目按 `deletedAt` 倒序（相同时按 `id`）排序，每页 20 条，界面只为当前页渲染 `.dsr-trash-item`，这样条目的 DOM 节点数不随回收站总量增长。
 
-`.dsr-dialog--trash` 使用 flex 布局：标题、说明、分页条、底部按钮固定，只有中间 `.dsr-trash-scroll` 滚动（可聚焦，`tabIndex=0`），因此翻页和滚动不会把「清空回收站」「关闭」滚出视野。`#dsr-dialog-description` 本身也必须设为 `display:flex; flex-direction:column; flex:1 1 auto; min-height:0` 的列容器，其余子项 `flex:0 0 auto`；否则滚动容器会被内容撑高，`overflow-y:auto` 没有可滚动的高度。页码状态保存在客户端的 `trashPage`，被夹紧到存在的页；恢复或彻底删除使末页消失后自动回退到最后一页，`openTrash()` 每次重新打开都回到第 1 页。该状态不进入 Host 的 `state()` 快照。
+`.dsr-dialog--trash` 使用 flex 布局：标题、说明、多选工具栏、分页条、底部按钮固定，只有中间 `.dsr-trash-scroll` 滚动（可聚焦，`tabIndex=0`），因此翻页和滚动不会把「清空回收站」「关闭」滚出视野。`#dsr-dialog-description` 本身也必须设为 `display:flex; flex-direction:column; flex:1 1 auto; min-height:0` 的列容器，其余子项 `flex:0 0 auto`；否则滚动容器会被内容撑高，`overflow-y:auto` 没有可滚动的高度。页码状态保存在客户端的 `trashPage`，被夹紧到存在的页；恢复或彻底删除使末页消失后自动回退到最后一页，`openTrash()` 每次重新打开都回到第 1 页。该状态不进入 Host 的 `state()` 快照。
+
+回收站支持多选：每条前面有复选框，工具栏提供「全选本页」「恢复选中」「彻底删除选中」「取消选择」和「已选 N 项」。`trashSelected` 只属于客户端，翻页时保留；恢复、彻底删除、刷新状态或撤销后剔除已经不存在的条目，`openTrash()` 和 `closeDialog()` 会清空选择。多选操作逐条调用 Host 的 restore/purge：成功的项更新 state 并移出选择，部分失败时保留失败项的选择并在面板顶部汇总错误。单个、选中和清空回收站确认成功后都回到回收站面板（不自动关闭），由用户点「关闭」或按 Esc 离开。
 
 ### 移入回收站
 
@@ -143,6 +145,6 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `test/attachments.test.js`：zstd/JSONL 读取、结构引用扫描、storages 扫描、独占对象删除的安全条件。
 - `test/service.test.js`：preview/move/restore/purge 全流程、活动判断（含 flush 后重新检查）、事务回滚、workspace 状态、manifest 损坏、扫描 fail-closed、共享图片保留、投影缓存 tombstone、卸载清空（含上下文销毁后的服务捕获）、以及八种崩溃恢复路径和缺失 activity waterfall 的 fail-closed 行为。
 - `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路，以及 `plugin-manager/operation` / `update-state` 的卸载清空与更新屏蔽。
-- `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末日页回退、焦点与滚动容器样式）。
+- `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末日页回退、焦点与滚动容器样式）、多选状态/批量恢复/批量彻底删除及成功后保持面板。
 
-当前基线：108 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线：111 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
