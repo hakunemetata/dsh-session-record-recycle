@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.8] - 2026-12-24
+
+### Added
+
+- Recycle bin multi-select: per-item and select-all-on-page checkboxes, selected
+  count, restore selected, permanently delete selected (with a separate
+  confirmation listing the selected items), and clear selection.
+
+### Changed
+
+- After a single or selected permanent deletion succeeds, stay in the recycle
+  bin panel instead of closing it automatically; the user closes it when done.
+
 ## [1.0.7] - 2026-12-24
 
 ### Changed

@@ -545,7 +545,7 @@ test("undoMove：成功与失败都正确结束 toastBusy；空 id 不请求", a
   assert.equal(store.getSnapshot().toast.detail, "磁盘写入失败");
 });
 
-test("purge：单条成功显示计数；单条失败保留确认框；全部部分失败汇总并回回收站", async (t) => {
+test("purge：单条成功保留回收站并显示计数；单条失败保留确认框；全部部分失败汇总并回回收站", async (t) => {
   const { plugin } = loadClient();
   let replies = [
     { result: { state: EMPTY_STATE, removedImageCount: 2, skippedImageCount: 0, warnings: ["purge-warning"] } },
@@ -564,7 +564,9 @@ test("purge：单条成功显示计数；单条失败保留确认框；全部部
   assert.equal(store.getSnapshot().dialog.scope, "item");
   await store.confirmPurge();
   assert.deepEqual(calls[0].body, { id: "item-1" });
-  assert.equal(store.getSnapshot().dialog, null);
+  assert.deepEqual(store.getSnapshot().dialog, { type: "trash" });
+  assert.equal(store.getSnapshot().dialogError, null);
+  assert.equal(store.getSnapshot().busy, false);
   assert.equal(store.getSnapshot().toast.text, "已永久删除会话组");
   assert.equal(store.getSnapshot().toast.view, undefined);
   assert.equal(store.getSnapshot().toast.detail, "另外清理了 2 个独占图片对象。 有 1 条清理警告。");
@@ -593,6 +595,170 @@ test("purge：单条成功显示计数；单条失败保留确认框；全部部
   await store.confirmPurge();
   assert.equal(store.getSnapshot().dialog.type, "purge");
   assert.equal(store.getSnapshot().dialogError, "删除失败");
+  assert.equal(store.getSnapshot().busy, false);
+});
+
+test("回收站多选状态：逐项/本页全选/取消/关闭重置及清理失效选择", async (t) => {
+  const { plugin } = loadClient();
+  const items = Array.from({ length: 45 }, (_, i) => ({
+    ...ITEM,
+    id: `item-${i}`,
+    rootId: `root-${i}`,
+    rootLabel: `会话 ${i}`,
+    deletedAt: new Date(Date.UTC(2026, 11, 20, 0, i)).toISOString(),
+  }));
+  let current = { trash: items, totalItems: 45, totalSessions: 45, totalBytes: 45 * 2048 };
+  mockFetch(t, ({ url }) => {
+    if (apiPath(url) === "/state") return { result: current };
+    throw new Error(`unexpected ${url}`);
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  await store.refreshState();
+  store.emit({ dialog: { type: "trash" }, trashPage: 0 });
+
+  store.toggleTrashItem("item-0");
+  assert.deepEqual(store.getSnapshot().trashSelected, ["item-0"]);
+  store.toggleTrashItem("missing");
+  assert.deepEqual(store.getSnapshot().trashSelected, ["item-0"]);
+
+  store.toggleTrashPageSelection();
+  assert.equal(store.getSnapshot().trashSelected.length, 21);
+  assert.ok(store.getSnapshot().trashSelected.includes("item-44"));
+  assert.ok(store.getSnapshot().trashSelected.includes("item-25"));
+  assert.equal(store.getSnapshot().trashSelected.includes("item-24"), false);
+  store.toggleTrashPageSelection();
+  assert.deepEqual(store.getSnapshot().trashSelected, ["item-0"]);
+
+  store.setTrashPage(2);
+  store.toggleTrashPageSelection();
+  assert.deepEqual(
+    [...store.getSnapshot().trashSelected].sort(),
+    ["item-0", "item-1", "item-2", "item-3", "item-4"].sort(),
+  );
+  store.clearTrashSelection();
+  assert.deepEqual(store.getSnapshot().trashSelected, []);
+
+  store.toggleTrashItem("item-0");
+  store.closeDialog();
+  assert.equal(store.getSnapshot().dialog, null);
+  assert.deepEqual(store.getSnapshot().trashSelected, []);
+
+  store.emit({ dialog: { type: "trash" }, trashSelected: ["item-0"] });
+  await store.openTrash();
+  assert.deepEqual(store.getSnapshot().trashSelected, []);
+
+  store.emit({ trashSelected: ["item-0", "item-44", "missing"] });
+  current = {
+    ...current,
+    trash: items.filter((item) => item.id !== "item-0"),
+    totalItems: 44,
+    totalSessions: 44,
+  };
+  await store.refreshState();
+  assert.deepEqual(store.getSnapshot().trashSelected, ["item-44"]);
+});
+
+test("回收站多选恢复：逐个恢复，成功项移出选择，失败项保留并汇总错误", async (t) => {
+  const { plugin } = loadClient();
+  const ids = ["i1", "i2", "i3"];
+  const items = ids.map((id, index) => ({
+    ...ITEM,
+    id,
+    rootId: `root-${id}`,
+    rootLabel: `会话 ${id}`,
+    deletedAt: new Date(Date.UTC(2026, 11, 20, 0, index)).toISOString(),
+  }));
+  const stateOf = (list) => ({
+    trash: list,
+    totalItems: list.length,
+    totalSessions: list.length,
+    totalBytes: list.length * 2048,
+  });
+  let call = 0;
+  const calls = mockFetch(t, ({ url, body }) => {
+    assert.equal(apiPath(url), "/restore");
+    call += 1;
+    if (call === 1) {
+      assert.deepEqual(body, { id: "i1" });
+      return { result: { state: stateOf(items.slice(1)), warnings: ["恢复警告"] } };
+    }
+    if (call === 2) {
+      assert.deepEqual(body, { id: "i2" });
+      return { status: 409, payload: { ok: false, error: "目标被占用" } };
+    }
+    assert.deepEqual(body, { id: "i3" });
+    return { result: { state: stateOf([items[1]]), warnings: [] } };
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+
+  await store.restoreSelected();
+  assert.equal(calls.length, 0);
+  store.emit({ dialog: { type: "trash" }, trash: stateOf(items), trashSelected: ids.slice() });
+  await store.restoreSelected();
+  assert.deepEqual(calls.map((item) => item.body), [{ id: "i1" }, { id: "i2" }, { id: "i3" }]);
+  assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
+  assert.match(store.getSnapshot().dialogError, /已恢复 2 个选中的会话组，另有 1 个失败：目标被占用/);
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().toast.text, "已恢复选中的 2 个会话组");
+  assert.deepEqual(store.getSnapshot().toast.warnings, ["恢复警告"]);
+});
+
+test("回收站多选彻底删除：成功后保留弹窗并清选择；部分失败保留失败项及选择", async (t) => {
+  const { plugin } = loadClient();
+  const ids = ["i1", "i2", "i3"];
+  const items = ids.map((id, index) => ({
+    ...ITEM,
+    id,
+    rootId: `root-${id}`,
+    rootLabel: `会话 ${id}`,
+    deletedAt: new Date(Date.UTC(2026, 11, 20, 0, index)).toISOString(),
+  }));
+  const stateOf = (list) => ({
+    trash: list,
+    totalItems: list.length,
+    totalSessions: list.length,
+    totalBytes: list.length * 2048,
+  });
+  let call = 0;
+  const calls = mockFetch(t, ({ url, body }) => {
+    assert.equal(apiPath(url), "/purge");
+    call += 1;
+    assert.equal(body.id, call === 4 ? "i2" : ids[call - 1]);
+    if (call === 1) return { result: { state: stateOf(items.slice(1)), removedImageCount: 2, warnings: ["清理警告"] } };
+    if (call === 2) return { status: 409, payload: { ok: false, error: "仍有引用" } };
+    if (call === 3) return { result: { state: stateOf([items[1]]), removedImageCount: 0, warnings: [] } };
+    return { result: { state: EMPTY_STATE, removedImageCount: 1, warnings: [] } };
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+
+  store.emit({ dialog: { type: "trash" }, trash: stateOf(items), trashSelected: ids.slice() });
+  store.askPurgeSelected();
+  assert.equal(store.getSnapshot().dialog.scope, "selected");
+  assert.equal(store.getSnapshot().dialog.items.length, 3);
+  await store.confirmPurge();
+  assert.deepEqual(calls.map((item) => item.body), [{ id: "i1" }, { id: "i2" }, { id: "i3" }]);
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.match(
+    store.getSnapshot().dialogError,
+    /已永久删除 2 个选中的会话组，另有 1 个失败并保留在回收站：仍有引用/,
+  );
+  assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
+  assert.equal(store.getSnapshot().busy, false);
+
+  store.askPurgeSelected();
+  await store.confirmPurge();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().dialogError, null);
+  assert.deepEqual(store.getSnapshot().trashSelected, []);
+  assert.equal(store.getSnapshot().toast.text, "已永久删除选中的 1 个会话组");
+  assert.equal(store.getSnapshot().toast.detail, "另外清理了 1 个独占图片对象。");
   assert.equal(store.getSnapshot().busy, false);
 });
 
@@ -784,7 +950,7 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   const directChildren = trashItem.props.children;
   assert.deepEqual(
     directChildren.map((child) => child.props.className),
-    ["dsr-trash-main", "dsr-item-actions"],
+    ["dsr-check-input", "dsr-trash-main", "dsr-item-actions"],
   );
   const title = findNode(trashItem, (node) => node.props?.className === "dsr-trash-title");
   assert.equal(title.type, "h3");
@@ -795,12 +961,48 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   const actions = findNode(trashItem, (node) => node.props?.className === "dsr-item-actions");
   assert.equal(actions.props.children.length, 2);
   assert.deepEqual(actions.props.children.map((button) => textOf(button)), ["恢复", "彻底删除"]);
+  const selectAll = findNode(trashTree, (node) => node.props?.["aria-label"] === "全选本页");
+  const selectItem = findNode(trashItem, (node) => node.props?.["aria-label"] === "选择 测试会话");
+  assert.equal(selectAll.props.type, "checkbox");
+  assert.equal(selectAll.props.checked, false);
+  assert.equal(selectItem.props.type, "checkbox");
+  assert.equal(selectItem.props.checked, false);
+  assert.equal(
+    findNode(trashTree, (node) => node.props?.["data-dsr-action"] === "ask-purge-selected").props.disabled,
+    true,
+  );
+  assert.match(textOf(trashTree), /已选 0 项/);
+  selectItem.props.onChange();
+  assert.deepEqual(store.getSnapshot().trashSelected, ["item-1"]);
+  const selectedTree = OverlayRoot();
+  assert.match(textOf(selectedTree), /已选 1 项/);
+  assert.equal(
+    findNode(selectedTree, (node) => node.props?.["data-dsr-action"] === "select-trash-item").props.checked,
+    true,
+  );
+  const purgeSelected = findNode(
+    selectedTree,
+    (node) => node.props?.["data-dsr-action"] === "ask-purge-selected",
+  );
+  assert.equal(purgeSelected.props.disabled, false);
+  purgeSelected.props.onClick();
+  assert.equal(store.getSnapshot().dialog.scope, "selected");
+  const selectedPurgeText = textOf(OverlayRoot());
+  assert.match(selectedPurgeText, /确认永久删除选中的会话？/);
+  assert.match(selectedPurgeText, /将永久删除选中的 1 个会话组（共 2 个会话）。/);
+  assert.match(selectedPurgeText, /不可恢复/);
+  store.backToTrash();
+  assert.deepEqual(store.getSnapshot().trashSelected, ["item-1"]);
+  store.clearTrashSelection();
 
   const css = findNode(trashTree, (node) => node.type === "style").props.dangerouslySetInnerHTML.__html;
   assert.match(css, /\.dsr-trash-item \{[^}]*display: flex;[^}]*align-items: center;/);
   assert.match(css, /\.dsr-trash-main \{[^}]*min-width: 0;/);
   assert.match(css, /\.dsr-item-actions \{[^}]*flex: 0 0 auto;/);
   assert.match(css, /\.dsr-btn--small \{ min-height: 28px;/);
+  assert.match(css, /\.dsr-trash-toolbar \{[^}]*display: flex;/);
+  assert.match(css, /\.dsr-check-input \{[^}]*width: 16px; height: 16px;/);
+  assert.match(css, /\.dsr-trash-item\[data-selected="true"\]/);
   assert.match(css, /\.dsr-overlay \{[^}]*font-family: var\(--dsw-font-family,/);
   assert.match(css, /\.dsr-dialog \{[^}]*font-size: 14px; line-height: 22px;/);
   assert.match(css, /\.dsr-dialog h2 \{[^}]*font-size: 16px; line-height: 24px; font-weight: 500;/);
