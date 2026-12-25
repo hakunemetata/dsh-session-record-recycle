@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { apply as applyPlugin } from "../index.js";
@@ -6,6 +7,12 @@ import { addImageObject, addSession, createWorld, exists, imageReference } from 
 
 const API_PREFIX = "/dsh-session-record-recycle/api";
 const OWNER = { principal: { kind: "owner" } };
+
+test("package metadata: engines.dsh covers the verified DSH compatibility range", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.engines.dsh, ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1");
+  assert.equal(pkg.version, "1.0.9");
+});
 
 class FakeResponse {
   constructor() {

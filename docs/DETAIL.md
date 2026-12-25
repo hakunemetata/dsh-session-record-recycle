@@ -121,7 +121,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 
 ## 版本与失败语义
 
-- 支持 DSH `>=0.3.0-rc.4`（已在 `0.3.0-rc.4` 与 `0.3.0-rc.5` 验证）；仅处理 JSONL session format version 4 且 `formatStatus === "current"` 的会话。拒绝非 JSONL location、非绝对路径、损坏的压缩日志与非当前格式。
+- 支持 DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`（已在 `0.2.2-rc.5`、`0.3.0-alpha.1`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` 验证）；仅处理 JSONL session format version 4 且 `formatStatus === "current"` 的会话。拒绝非 JSONL location、非绝对路径、损坏的压缩日志与非当前格式。
 - DSH 当前没有公开的"删除会话"API；插件使用 Host 服务、文件布局与受控的 runtime 内部状态。因此检测到不支持的存储布局时就明确阻止，而不是尝试猜结构。
 - 操作在服务实例内串行排队；两次相同确认只有第一次成功。没有跨 Host 进程锁，不承诺并发多实例同时操作同一 profile 的正确性。
 - 活动检查与 live session 释放之间、附件最终引用扫描与 unlink 之间仍存在理论上的 TOCTOU 窗口：DSH 没有公开的全局删除锁/原子 GC。插件在 flush 前后重新检查，并保守拒绝或保留图片；如另一进程/新轮次恰好在写入窗口内出现，不能提供数据库事务级的保证。
@@ -147,4 +147,4 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路，以及 `plugin-manager/operation` / `update-state` 的卸载清空与更新屏蔽。
 - `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末日页回退、焦点与滚动容器样式）、多选状态/批量恢复/批量彻底删除及成功后保持面板。
 
-当前基线：111 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线：112 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
