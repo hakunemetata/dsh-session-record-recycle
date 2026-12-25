@@ -25,9 +25,8 @@ or private files in a report.
 
 Security fixes are provided for the latest released 1.x version. The current
 compatibility target is DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`
-(verified with `0.2.2-rc.5`, `0.3.0-alpha.1`, `0.3.0-rc.3`, `0.3.0-rc.4`, and
-`0.3.0-rc.5`) and the JSONL v4 session format. Other DSH versions and storage
-backends fail closed.
+(the seven-version compatibility matrix is verified in README) and the
+JSONL v4 session format. Other DSH versions and storage backends fail closed.
 
 ## Scope notes
 

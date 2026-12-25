@@ -1,0 +1,61 @@
+name: dsh-compat
+
+on:
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "assets/**"
+  push:
+    branches: [master]
+    paths-ignore:
+      - "**/*.md"
+      - "assets/**"
+  workflow_dispatch:
+
+concurrency:
+  group: dsh-compat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  compat-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh-version:
+          - "0.2.2-rc.5"
+          - "0.3.0-alpha.1"
+          - "0.3.0-rc.1"
+          - "0.3.0-rc.2"
+          - "0.3.0-rc.3"
+          - "0.3.0-rc.4"
+          - "0.3.0-rc.5"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+      - name: Install pnpm
+        run: npm install --global pnpm@11.28.5
+      # Informational for now; do not add compat-summary to branch protection
+      # until the matrix is stable in CI.
+      - name: Smoke test DSH ${{ matrix.dsh-version }}
+        run: npm run test:compat -- "${{ matrix.dsh-version }}"
+
+  compat-summary:
+    if: always()
+    needs: compat-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the whole compatibility matrix
+        env:
+          MATRIX_RESULT: ${{ needs.compat-smoke.result }}
+        run: |
+          if [ "$MATRIX_RESULT" != "success" ]; then
+            echo "dsh-compat matrix result: $MATRIX_RESULT" >&2
+            exit 1
+          fi

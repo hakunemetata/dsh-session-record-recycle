@@ -183,6 +183,7 @@ window.__ModuleLoader__.load({
         this.dialogSeq = 0;
         this.toastSeq = 0;
         this.toastTimer = null;
+        this.disposed = false;
         this.subscribe = (listener) => {
           this.listeners.add(listener);
           return () => this.listeners.delete(listener);
@@ -216,6 +217,7 @@ window.__ModuleLoader__.load({
       }
 
       showToast(toast) {
+        if (this.disposed) return;
         const id = ++this.toastSeq;
         this.emit({ toast: Object.assign({ id }, toast) });
         this.cancelToastTimer();
@@ -233,6 +235,8 @@ window.__ModuleLoader__.load({
       }
 
       dispose() {
+        this.disposed = true;
+        this.dialogSeq += 1;
         this.cancelToastTimer();
         this.listeners.clear();
       }
@@ -247,6 +251,7 @@ window.__ModuleLoader__.load({
       }
 
       async openDelete(sessionId, label) {
+        if (this.snapshot.busy) return;
         if (typeof sessionId !== "string" || sessionId === "") return;
         const seq = ++this.dialogSeq;
         const displayLabel = typeof label === "string" && label.trim() !== "" ? label : sessionId;
@@ -327,6 +332,7 @@ window.__ModuleLoader__.load({
       }
 
       async openTrash() {
+        if (this.snapshot.busy) return;
         const seq = ++this.dialogSeq;
         this.cancelToastTimer();
         this.emit({
@@ -429,15 +435,23 @@ window.__ModuleLoader__.load({
         const seq = this.dialogSeq;
         this.emit({ busy: true, dialogError: null });
         let completed = 0;
+        let completedSessions = 0;
         let failed = 0;
         let lastError = "";
         const failedIds = [];
         const warnings = [];
+        const sessionCountById = new Map(
+          (this.snapshot.trash?.trash ?? []).map((item) => [
+            item.id,
+            Number.isFinite(item.sessionCount) ? item.sessionCount : 1,
+          ]),
+        );
         for (const id of ids) {
           try {
             const result = await apiRequest("/restore", { id });
             if (seq !== this.dialogSeq) return;
             completed += 1;
+            completedSessions += sessionCountById.get(id) ?? 1;
             if (Array.isArray(result.warnings)) warnings.push(...result.warnings);
             this.emit({
               trash: result.state,
@@ -455,7 +469,7 @@ window.__ModuleLoader__.load({
           this.emit({
             busy: false,
             dialogError: completed > 0
-              ? `已恢复 ${completed} 个选中的会话组，另有 ${failed} 个失败：${lastError}`
+              ? `已恢复 ${completedSessions} 个选中的会话，另有 ${failed} 项失败：${lastError}`
               : `恢复失败：${lastError}`,
             trashSelected: failedIds,
           });
@@ -466,7 +480,7 @@ window.__ModuleLoader__.load({
         if (completed > 0) {
           this.showToast({
             kind: "success",
-            text: `已恢复选中的 ${completed} 个会话组`,
+            text: `已恢复选中的 ${completedSessions} 个会话`,
             detail: warnings.length > 0 ? `有 ${warnings.length} 条恢复警告。` : null,
             warnings,
             sticky: warnings.length > 0,
@@ -504,6 +518,7 @@ window.__ModuleLoader__.load({
       }
 
       askPurge(id) {
+        if (this.snapshot.busy) return;
         const item = (this.snapshot.trash?.trash ?? []).find((candidate) => candidate.id === id);
         if (!item) return;
         this.dialogSeq += 1;
@@ -515,6 +530,7 @@ window.__ModuleLoader__.load({
       }
 
       askPurgeSelected() {
+        if (this.snapshot.busy) return;
         const selected = new Set(this.snapshot.trashSelected ?? []);
         const items = (this.snapshot.trash?.trash ?? []).filter((item) => selected.has(item.id));
         if (items.length === 0) return;
@@ -527,6 +543,7 @@ window.__ModuleLoader__.load({
       }
 
       askPurgeAll() {
+        if (this.snapshot.busy) return;
         const trashed = this.snapshot.trash?.trash ?? [];
         if (trashed.length === 0) return;
         this.dialogSeq += 1;
@@ -554,16 +571,24 @@ window.__ModuleLoader__.load({
         const seq = this.dialogSeq;
         this.emit({ busy: true, dialogError: null });
         let completed = 0;
+        let completedSessions = 0;
         let failed = 0;
         let lastError = "";
         const failedIds = [];
         const warnings = [];
         let imageCount = 0;
+        const sessionCountById = new Map(
+          (this.snapshot.trash?.trash ?? []).map((item) => [
+            item.id,
+            Number.isFinite(item.sessionCount) ? item.sessionCount : 1,
+          ]),
+        );
         for (const id of ids) {
           try {
             const result = await apiRequest("/purge", { id });
             if (seq !== this.dialogSeq) return;
             completed += 1;
+            completedSessions += sessionCountById.get(id) ?? 1;
             if (Array.isArray(result.warnings)) warnings.push(...result.warnings);
             imageCount += Number.isFinite(result.removedImageCount) ? result.removedImageCount : 0;
             this.emit({
@@ -586,20 +611,40 @@ window.__ModuleLoader__.load({
           this.emit({
             busy: false,
             dialog: { type: "trash" },
-            dialogError: `已永久删除 ${completed} 个会话组，另有 ${failed} 个失败并保留在回收站：${lastError}`,
+            dialogError: `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败并保留在回收站：${lastError}`,
             trashSelected: [],
           });
           await refreshLists(this.ctx);
+          if (warnings.length > 0) {
+            console.warn("[dsh-session-record-recycle] purge warnings", warnings);
+            this.showToast({
+              kind: "error",
+              text: `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败`,
+              detail: `有 ${warnings.length} 条清理警告。`,
+              warnings,
+              sticky: true,
+            });
+          }
           return;
         }
         if (failed > 0 && isSelected) {
           this.emit({
             busy: false,
             dialog: { type: "trash" },
-            dialogError: `已永久删除 ${completed} 个选中的会话组，另有 ${failed} 个失败并保留在回收站：${lastError}`,
+            dialogError: `已永久删除 ${completedSessions} 个选中的会话，另有 ${failed} 项失败并保留在回收站：${lastError}`,
             trashSelected: failedIds,
           });
           await refreshLists(this.ctx);
+          if (warnings.length > 0) {
+            console.warn("[dsh-session-record-recycle] purge warnings", warnings);
+            this.showToast({
+              kind: "error",
+              text: `已永久删除选中的 ${completedSessions} 个会话，另有 ${failed} 项失败`,
+              detail: `有 ${warnings.length} 条清理警告。`,
+              warnings,
+              sticky: true,
+            });
+          }
           return;
         }
         this.emit({
@@ -616,10 +661,10 @@ window.__ModuleLoader__.load({
         this.showToast({
           kind: "success",
           text: isAll
-            ? `已永久删除 ${completed} 个会话组`
+            ? `已永久删除 ${completedSessions} 个会话`
             : isSelected
-              ? `已永久删除选中的 ${completed} 个会话组`
-              : "已永久删除会话组",
+              ? `已永久删除选中的 ${completedSessions} 个会话`
+              : "已永久删除会话",
           detail: detailParts.length > 0 ? detailParts.join(" ") : null,
           warnings,
           sticky: warnings.length > 0,
@@ -699,6 +744,7 @@ window.__ModuleLoader__.load({
           "aria-label": label,
           "data-dsr-action": "open-trash",
           onClick: () => void store.openTrash(),
+          disabled: snapshot.busy,
         },
         h(TrashIcon, { size: 16 }),
         wide ? h("span", { className: "dsr-footer-label" }, "会话回收站") : null,
@@ -948,7 +994,13 @@ window.__ModuleLoader__.load({
                 h("p", { className: "dsr-lead" }, "当前不能删除这组会话，未执行任何修改。"),
                 h("ul", { className: "dsr-blockers" },
                   blockers.map((blocker, index) =>
-                    h("li", { key: `${blocker.code}-${index}` }, blocker.message),
+                    h(
+                      "li",
+                      { key: `${blocker.code}-${blocker.sessionId ?? "none"}-${index}` },
+                      blocker.sessionId
+                        ? `${blocker.message}（会话 ${shortId(blocker.sessionId)}）`
+                        : blocker.message,
+                    ),
                   ),
                 ),
                 h("p", { className: "dsr-muted dsr-tiny" }, "请处理后重新检查。"),
@@ -972,7 +1024,7 @@ window.__ModuleLoader__.load({
         content = h("div", { className: "dsr-loading", role: "status" },
           h(Spinner), h("span", null, "正在读取回收站…"));
       } else if (!trash) {
-        content = h(Alert, null, snapshot.dialogError ?? "无法读取回收站。");
+        content = h("p", { className: "dsr-muted" }, "回收站暂时无法读取，请稍后重试。");
       } else if (items.length === 0) {
         content = h(
           "div",
@@ -986,7 +1038,7 @@ window.__ModuleLoader__.load({
           React.Fragment,
           null,
           h("p", { className: "dsr-lead" },
-            `共 ${totalItems} 个会话组，${totalSessions} 个会话，约 ${formatBytes(totalBytes)}。`),
+            `共 ${totalSessions} 个会话，约 ${formatBytes(totalBytes)}。`),
           h("p", { className: "dsr-muted dsr-tiny" },
             "回收站内的会话仍占用空间；彻底删除后才会清理其专属磁盘数据。"),
           h(
@@ -1000,6 +1052,9 @@ window.__ModuleLoader__.load({
                 onChange: () => store.toggleTrashPageSelection(),
                 disabled: snapshot.busy,
                 "aria-label": "全选本页",
+                ref: (node) => {
+                  if (node) node.indeterminate = !allPageSelected && pageIds.some((id) => selectedIds.has(id));
+                },
               }),
               h("span", null, "全选本页")),
             h("span", { className: "dsr-selected-count", "aria-live": "polite" },
@@ -1117,6 +1172,15 @@ window.__ModuleLoader__.load({
           descriptionId: "dsr-dialog-description",
           onEscape: () => store.closeDialog(),
           actions: [
+            snapshot.dialogError
+              ? h("button", {
+                  type: "button",
+                  className: "dsr-btn",
+                  key: "retry",
+                  onClick: () => void store.openTrash(),
+                  disabled: snapshot.busy,
+                }, "重试")
+              : null,
             items.length > 0
               ? h("button", {
                   type: "button",
@@ -1139,7 +1203,11 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { id: "dsr-dialog-description" },
-          snapshot.dialogError ? h(Alert, null, snapshot.dialogError) : null,
+          snapshot.dialogError
+            ? h(Alert, null, snapshot.dialogError)
+            : !trash && !snapshot.trashLoading
+              ? h(Alert, null, "无法读取回收站。")
+              : null,
           snapshot.trashLoading && trash
             ? h("p", { className: "dsr-muted dsr-tiny", role: "status" }, "正在刷新…")
             : null,
@@ -1173,8 +1241,8 @@ window.__ModuleLoader__.load({
               "p",
               { className: "dsr-lead" },
               isAll
-                ? `将永久删除回收站内 ${items.length} 个会话组（共 ${totalSessions} 个会话）。`
-                : `将永久删除选中的 ${items.length} 个会话组（共 ${totalSessions} 个会话）。`,
+                ? `将永久删除回收站内 ${totalSessions} 个会话。`
+                : `将永久删除选中的 ${totalSessions} 个会话。`,
             ),
             h("p", { className: "dsr-danger-line" }, "此操作不可恢复，删除后将无法再恢复这些会话。"),
             h("p", { className: "dsr-muted" },
@@ -1337,18 +1405,13 @@ window.__ModuleLoader__.load({
 .dsr-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #667085); font-size: 24px; line-height: 1; cursor: pointer; }
 .dsr-x:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); color: var(--dsw-alias-label-primary, #172033); }
 .dsr-x--toast { width: 28px; height: 28px; font-size: 20px; }
-.dsr-lead { margin: 0 0 12px; }
+.dsr-lead { margin: 0 0 12px; overflow-wrap: anywhere; }
 .dsr-scope { margin: 0 0 12px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 12px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); }
 .dsr-scope-row { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .dsr-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsr-idline { margin-top: 4px; color: var(--dsw-alias-label-tertiary, #667085); font-size: 12px; font-family: var(--ds-font-family-code, "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei"); overflow-wrap: anywhere; }
 .dsr-pill { flex: none; display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); color: var(--dsw-alias-label-secondary, #475467); font-size: 12px; line-height: 1.5; }
 .dsr-pill--root { color: var(--dsw-alias-brand-primary, #155eef); background: var(--dsw-alias-brand-primary-soft, rgba(21,94,239,.10)); }
-.dsr-details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); }
-.dsr-details summary { cursor: pointer; color: var(--dsw-alias-label-secondary, #475467); font-size: 13px; }
-.dsr-member-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.dsr-member-list li { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.dsr-member-list code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei"); font-size: 12px; color: var(--dsw-alias-label-tertiary, #667085); }
 .dsr-meta { margin-top: 10px; color: var(--dsw-alias-label-tertiary, #667085); font-size: 12px; }
 .dsr-muted { color: var(--dsw-alias-label-tertiary, #667085); }
 .dsr-tiny { font-size: 12px; }
@@ -1402,6 +1465,7 @@ window.__ModuleLoader__.load({
 .dsr-toast-text span { margin-top: 2px; opacity: .8; font-size: 12px; }
 .dsr-toast-warnings { margin-top: 4px; font-size: 12px; }
 .dsr-toast-warnings summary { cursor: pointer; opacity: .85; }
+.dsr-toast-warnings summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .dsr-toast-warnings ul { margin: 4px 0 0; padding-left: 18px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; }
 .dsr-toast-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .dsr-toast .dsr-btn { color: inherit; border-color: currentColor; }
@@ -1412,8 +1476,8 @@ window.__ModuleLoader__.load({
 .dsr-footer-btn:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); color: var(--dsw-alias-label-primary, #172033); }
 .dsr-footer-btn--rail { width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 12px; justify-content: center; flex: none; }
 .dsr-footer-label { white-space: nowrap; }
-.dsr-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #155eef); color: #fff; font-size: 11px; line-height: 1; }
-.dsr-menu-item:focus-visible, .dsr-footer-btn:focus-visible, .dsr-btn:focus-visible, .dsr-x:focus-visible, .dsr-details summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #155eef); outline-offset: 2px; }
+.dsr-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-brand-primary, #155eef); color: var(--dsw-alias-label-on-brand, #fff); font-size: 11px; line-height: 1; }
+.dsr-menu-item:focus-visible, .dsr-footer-btn:focus-visible, .dsr-btn:focus-visible, .dsr-x:focus-visible, .dsr-check-input:focus-visible, .dsr-toast-warnings summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #155eef); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .dsr-spinner { animation: none; }
   .dsr-dialog, .dsr-toast { transition: none; }
@@ -1421,7 +1485,12 @@ window.__ModuleLoader__.load({
 `;
 
     function apply(ctx) {
+      if (store) store.dispose();
       store = new RecycleStore(ctx);
+      const currentStore = store;
+      if (typeof ctx.effect === "function") {
+        ctx.effect(() => () => currentStore.dispose());
+      }
       ctx.slots.inject(SESSION_MENU_SLOT, () =>
         ctx.slots.register(
           { name: SESSION_MENU_SLOT, id: "dsh-session-record-recycle.delete", order: 50 },
