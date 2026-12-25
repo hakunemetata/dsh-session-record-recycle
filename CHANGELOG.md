@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.9] - 2026-12-25
+
+### Changed
+
+- Lower the supported DSH range to `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`.
+  Verified with DSH `0.2.2-rc.5`, `0.3.0-alpha.1`, `0.3.0-rc.3`, `0.3.0-rc.4`,
+  and `0.3.0-rc.5` (load, recycle-bin UI, and complete
+  preview → move → purge → empty-state smoke flow).
+
 ## [1.0.8] - 2026-12-24
 
 ### Added

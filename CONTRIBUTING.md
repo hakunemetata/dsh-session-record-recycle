@@ -6,8 +6,9 @@ handling need tests and a careful review.
 
 ## Local setup
 
-Requirements: Node.js 22+ and DSH `>=0.3.0-rc.4` (verified with `0.3.0-rc.4`
-and `0.3.0-rc.5`).
+Requirements: Node.js 22+ and DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`
+(verified with `0.2.2-rc.5`, `0.3.0-alpha.1`, `0.3.0-rc.3`, `0.3.0-rc.4`, and
+`0.3.0-rc.5`).
 
 ```bash
 npm test
