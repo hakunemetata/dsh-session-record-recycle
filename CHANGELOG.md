@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.0] - 2026-12-26
+
+### Changed
+
+- Promote the post-review release and compatibility automation to the 2.0.0
+  major baseline. Functional changes are the same as 1.0.10; Node.js
+  `>=22.15.0` and the verified DSH compatibility matrix form the current
+  support baseline.
+
 ## [1.0.10] - 2026-12-26
 
 ### Added
