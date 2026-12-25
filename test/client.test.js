@@ -567,7 +567,7 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.deepEqual(store.getSnapshot().dialog, { type: "trash" });
   assert.equal(store.getSnapshot().dialogError, null);
   assert.equal(store.getSnapshot().busy, false);
-  assert.equal(store.getSnapshot().toast.text, "已永久删除会话组");
+  assert.equal(store.getSnapshot().toast.text, "已永久删除会话");
   assert.equal(store.getSnapshot().toast.view, undefined);
   assert.equal(store.getSnapshot().toast.detail, "另外清理了 2 个独占图片对象。 有 1 条清理警告。");
   assert.deepEqual(store.getSnapshot().toast.warnings, ["purge-warning"]);
@@ -586,7 +586,7 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.equal(
     store.getSnapshot().dialogError,
-    "已永久删除 1 个会话组，另有 1 个失败并保留在回收站：仍有引用",
+    "已永久删除 2 个会话，另有 1 项失败并保留在回收站：仍有引用",
   );
   assert.equal(store.getSnapshot().busy, false);
 
@@ -701,10 +701,10 @@ test("回收站多选恢复：逐个恢复，成功项移出选择，失败项�
   await store.restoreSelected();
   assert.deepEqual(calls.map((item) => item.body), [{ id: "i1" }, { id: "i2" }, { id: "i3" }]);
   assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
-  assert.match(store.getSnapshot().dialogError, /已恢复 2 个选中的会话组，另有 1 个失败：目标被占用/);
+  assert.match(store.getSnapshot().dialogError, /已恢复 4 个选中的会话，另有 1 项失败：目标被占用/);
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.equal(store.getSnapshot().busy, false);
-  assert.equal(store.getSnapshot().toast.text, "已恢复选中的 2 个会话组");
+  assert.equal(store.getSnapshot().toast.text, "已恢复选中的 4 个会话");
   assert.deepEqual(store.getSnapshot().toast.warnings, ["恢复警告"]);
 });
 
@@ -747,7 +747,7 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.match(
     store.getSnapshot().dialogError,
-    /已永久删除 2 个选中的会话组，另有 1 个失败并保留在回收站：仍有引用/,
+    /已永久删除 4 个选中的会话，另有 1 项失败并保留在回收站：仍有引用/,
   );
   assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
   assert.equal(store.getSnapshot().busy, false);
@@ -757,7 +757,7 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.equal(store.getSnapshot().dialogError, null);
   assert.deepEqual(store.getSnapshot().trashSelected, []);
-  assert.equal(store.getSnapshot().toast.text, "已永久删除选中的 1 个会话组");
+  assert.equal(store.getSnapshot().toast.text, "已永久删除选中的 2 个会话");
   assert.equal(store.getSnapshot().toast.detail, "另外清理了 1 个独占图片对象。");
   assert.equal(store.getSnapshot().busy, false);
 });
@@ -918,7 +918,7 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   store.askPurgeAll();
   const purgeAllText = textOf(OverlayRoot());
   assert.match(purgeAllText, /确认永久删除回收站内的全部会话？/);
-  assert.match(purgeAllText, /将永久删除回收站内 1 个会话组（共 2 个会话）。/);
+  assert.match(purgeAllText, /将永久删除回收站内 2 个会话。/);
   assert.match(purgeAllText, /始终不会删除：工作区文件、用户原图、普通文件附件、其他会话共享的图片。/);
   const footer = FooterAction({ wide: true });
   assert.equal(footer.type, "button");
@@ -989,7 +989,7 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   assert.equal(store.getSnapshot().dialog.scope, "selected");
   const selectedPurgeText = textOf(OverlayRoot());
   assert.match(selectedPurgeText, /确认永久删除选中的会话？/);
-  assert.match(selectedPurgeText, /将永久删除选中的 1 个会话组（共 2 个会话）。/);
+  assert.match(selectedPurgeText, /将永久删除选中的 2 个会话。/);
   assert.match(selectedPurgeText, /不可恢复/);
   store.backToTrash();
   assert.deepEqual(store.getSnapshot().trashSelected, ["item-1"]);
@@ -1036,13 +1036,14 @@ test("回收站本地分页：20 条/页、按删除时间倒序、页码会夹�
     rootLabel: `会话 ${i}`,
     deletedAt: new Date(Date.UTC(2026, 11, 20, 0, i)).toISOString(),
   }));
-  const state = { trash: items, totalItems: 45, totalSessions: 45, totalBytes: 45 * 2048 };
+  const state = { trash: items, totalItems: 45, totalSessions: 90, totalBytes: 45 * 2048 };
   store.emit({ dialog: { type: "trash" }, trash: state, trashLoading: false, trashPage: 0 });
 
   let tree = plugin.__testing.OverlayRoot();
   let text = textOf(tree);
   assert.equal(countNodes(tree, (node) => node.props?.className === "dsr-trash-item"), 20);
-  assert.match(text, /共 45 个会话组/);
+  assert.match(text, /共 90 个会话，/);
+  assert.doesNotMatch(text, /会话组/);
   assert.match(text, /第 1 \/ 3 页/);
   assert.match(text, /会话 44/);
   assert.doesNotMatch(text, /会话 24/);
@@ -1058,7 +1059,15 @@ test("回收站本地分页：20 条/页、按删除时间倒序、页码会夹�
 
   const next = findNode(tree, (node) => node.type === "button" && textOf(node) === "下一页");
   assert.equal(next.props.disabled, false);
+  store.emit({ trashSelected: ["item-44"] });
+  const checkbox = {};
+  const selectAll = () => findNode(plugin.__testing.OverlayRoot(),
+    (node) => node.props?.["aria-label"] === "全选本页");
+  selectAll().props.ref(checkbox);
+  assert.equal(checkbox.indeterminate, true);
   next.props.onClick();
+  selectAll().props.ref(checkbox);
+  assert.equal(checkbox.indeterminate, false);
   assert.equal(store.getSnapshot().trashPage, 1);
   tree = plugin.__testing.OverlayRoot();
   text = textOf(tree);
@@ -1140,4 +1149,42 @@ test("回收站本地分页：重新打开回到第一页，恢复使末页消�
   await store.restoreItem("item-20");
   assert.equal(store.getSnapshot().trashPage, 0);
   assert.equal(store.getSnapshot().trash.totalItems, 20);
+});
+
+test("busy 时打开删除/回收站或弹出永久删除确认都不会发请求或替换对话框", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, () => {
+    throw new Error("busy 状态不应发出请求");
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({ busy: true, trash: STATE_WITH_ITEM, trashSelected: [ITEM.id] });
+
+  await store.openTrash();
+  await store.openDelete("root", "测试会话");
+  store.askPurge("item-1");
+  store.askPurgeSelected();
+  store.askPurgeAll();
+
+  assert.equal(calls.length, 0);
+  assert.equal(store.getSnapshot().dialog, null);
+  assert.equal(store.getSnapshot().busy, true);
+});
+
+test("卸载后迟到的消息不会重新启动 toast 定时器", async (t) => {
+  const { plugin } = loadClient();
+  mockFetch(t, () => ({ result: EMPTY_STATE }));
+  const { ctx } = makeCtx();
+  let dispose;
+  ctx.effect = (setup) => { dispose = setup(); };
+  ctx.slots = { inject() {} };
+  plugin.apply(ctx);
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  store.showToast({ text: "已执行" });
+  dispose();
+  assert.equal(store.toastTimer, null);
+  store.showToast({ text: "迟到的结果" });
+  assert.equal(store.toastTimer, null);
 });

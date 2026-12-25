@@ -1,5 +1,48 @@
 # Changelog
 
+## [1.0.10] - 2026-12-26
+
+### Added
+
+- Local DSH compatibility smoke (`npm run test:compat -- <dsh-version>`) and
+  an informational GitHub Actions matrix for seven supported DSH versions.
+  The smoke uses an isolated `DSH_HOME`, a synthetic JSONL v4 session, and the
+  real DSH web server to check preview → move → restore → move → purge.
+- Harden the informational compatibility workflow: cancel superseded PR runs,
+  skip docs-only changes, aggregate the matrix in `compat-summary`, and keep
+  its version list covered by a unit test.
+
+### Changed
+
+- Declare Node.js `>=22.15.0` in `package.json` for the unit-test baseline.
+- Simplify recycle-bin session counts and batch operation messages to describe
+  sessions directly. The header now reads “共 N 个会话，约 X。” and plural
+  confirmations use the total session count.
+
+### Fixed
+
+- Publish a move/restore/purge journal in memory only after the write succeeds.
+  A failed write no longer lets the next `state()` call finish a rejected purge.
+  Pending workspace recovery now prevents another operation from replacing
+  the journal.
+- Stop trusting the session root stored in an old manifest or journal. After a
+  DSH session-root move, restore and attachment reference scans use the live
+  session root instead of writing to or scanning the stale location.
+- Reject a restore whose existing project directory has become a symlink (or
+  other non-directory) outside the session root, and re-check immediately
+  before each rename.
+- Re-check the whole deletion group for renewed activity after every member has
+  been detached and before the move journal is written.
+- Accept arrays and sets for workspace archive/pin collections, reject invalid
+  values and use the same list fallback when reattaching workspaces.
+- Preserve newer projection checkpoints when a session ID is reused. Reuse
+  the existing cache guard after a module reload.
+- Prevent busy dialogs from being replaced, show page-specific checkbox state,
+  offer a retry after a failed trash read and stop toast timers on disposal.
+- Make the compatibility smoke wait until `journal.json` is gone before it
+  reports cleanup complete.
+- Correct PRIVACY: uninstalling the plugin triggers the recycle-bin purge.
+
 ## [1.0.9] - 2026-12-25
 
 ### Changed
@@ -15,7 +58,7 @@
 
 - Recycle bin multi-select: per-item and select-all-on-page checkboxes, selected
   count, restore selected, permanently delete selected (with a separate
-  confirmation listing the selected items), and clear selection.
+  confirmation showing the selected count), and clear selection.
 
 ### Changed
 

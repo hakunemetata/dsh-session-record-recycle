@@ -6,8 +6,10 @@ handling need tests and a careful review.
 
 ## Local setup
 
-Requirements: Node.js 22+ and DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`
-(verified with `0.2.2-rc.5`, `0.3.0-alpha.1`, `0.3.0-rc.3`, `0.3.0-rc.4`, and
+Requirements: Node.js >=22.15.0 for the unit tests, Node.js 24.22.3 for the
+compatibility smoke, and DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`
+(the current smoke matrix covers `0.2.2-rc.5`, `0.3.0-alpha.1`,
+`0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and
 `0.3.0-rc.5`).
 
 ```bash
@@ -16,6 +18,28 @@ npm test
 
 There are no install-time npm dependencies. The tests use synthetic data in
 temporary directories; they never read the user's DSH profile.
+
+### DSH compatibility smoke
+
+The unit tests do not install DSH. To exercise the built plugin against a real
+DSH web server without touching your profile:
+
+```bash
+npm install --global pnpm@11.28.5   # once; requires Node.js 24.22.3
+npm run test:compat -- 0.3.0-rc.5
+```
+
+The script creates a temporary `DSH_HOME`, installs that exact
+`@deepseek-ai/dsh` version and this repository's packed tarball, writes one
+synthetic JSONL v4 session, then checks the plugin routes and the real
+preview → move → restore → move → purge flow. It cleans up the temporary
+directory on success or failure; set `DSH_COMPAT_KEEP_TMP=1` to keep it for
+debugging. Never point the smoke at a real profile.
+
+`.github/workflows/compat.yml` runs the same smoke for the seven versions
+listed above. The matrix is informational for now and is not a required check.
+It exposes `compat-summary` as the single entry point for a future required
+check; promote it only after the matrix has been stable in CI.
 
 To try the plugin locally, install this directory with DSH's `plugin_manager`
 `install_bundle`, then re-read the Host status. For UI changes, reload the
