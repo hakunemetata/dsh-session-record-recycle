@@ -2,6 +2,13 @@ window.__ModuleLoader__.load({
   id: "dsh-session-record-recycle",
   factory(require) {
     const React = require("react");
+    let createPortal = null;
+    try {
+      const ReactDOM = require("react-dom");
+      if (typeof ReactDOM?.createPortal === "function") createPortal = ReactDOM.createPortal;
+    } catch {
+      // Hosts or test harnesses without react-dom fall back to inline rendering.
+    }
     const h = React.createElement;
     const { useEffect, useRef, useSyncExternalStore } = React;
 
@@ -9,10 +16,19 @@ window.__ModuleLoader__.load({
     const SESSION_MENU_SLOT = "sidebar.workspaces.session.menu.item";
     const FOOTER_SLOT = "sidebar.footer.action";
     const OVERLAY_SLOT = "shell.overlay";
+    const PLUGIN_DETAIL_ACTIONS_SLOT = "plugins.detail.actions";
+    const PLUGIN_NAME = "dsh-session-record-recycle";
     const TRASH_PAGE_SIZE = 20;
-    const TOAST_UNDO_MS = 3000;
+    const TOAST_UNDO_MS = 1000;
+    const TOAST_DEFAULT_MS = 1000;
+    const CLEANUP_POLL_MS = 2000;
+    const CLEANUP_RETRY_POLL_MS = 15000;
 
     let store = null;
+
+    function managementLabel(action) {
+      return action === "uninstall" ? "卸载" : "禁用";
+    }
 
     function useStore() {
       return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -25,7 +41,7 @@ window.__ModuleLoader__.load({
       return "操作失败，请稍后重试";
     }
 
-    async function apiRequest(route, body) {
+    async function apiRequest(route, body, signal) {
       let response;
       try {
         response = await fetch(API_BASE + route, {
@@ -33,6 +49,7 @@ window.__ModuleLoader__.load({
           credentials: "same-origin",
           headers: body === undefined ? undefined : { "content-type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body),
+          signal,
         });
       } catch {
         throw new Error("无法连接 DSH 后端。请确认应用仍在运行后重试。");
@@ -183,6 +200,8 @@ window.__ModuleLoader__.load({
         this.dialogSeq = 0;
         this.toastSeq = 0;
         this.toastTimer = null;
+        this.cleanupTimer = null;
+        this.pollingCleanup = false;
         this.disposed = false;
         this.subscribe = (listener) => {
           this.listeners.add(listener);
@@ -200,6 +219,7 @@ window.__ModuleLoader__.load({
 
       emit(patch) {
         this.snapshot = Object.assign({}, this.snapshot, patch);
+        this.scheduleCleanupRefresh();
         for (const listener of Array.from(this.listeners)) {
           try {
             listener();
@@ -225,7 +245,7 @@ window.__ModuleLoader__.load({
         this.toastTimer = setTimeout(() => {
           this.toastTimer = null;
           if (this.snapshot.toast?.id === id) this.emit({ toast: null });
-        }, toast.undoId ? TOAST_UNDO_MS : 5000);
+        }, toast.undoId ? TOAST_UNDO_MS : TOAST_DEFAULT_MS);
       }
 
       dismissToast() {
@@ -238,12 +258,57 @@ window.__ModuleLoader__.load({
         this.disposed = true;
         this.dialogSeq += 1;
         this.cancelToastTimer();
+        this.scheduleCleanupRefresh();
         this.listeners.clear();
       }
 
+      canPollCleanup() {
+        const { dialog, trash, busy, trashLoading, toastBusy } = this.snapshot;
+        return !this.disposed && dialog?.type === "trash" && !busy && !trashLoading && !toastBusy &&
+          ["running", "retry-pending"].includes(trash?.cleanup?.status);
+      }
+
+      scheduleCleanupRefresh() {
+        if (!this.canPollCleanup()) {
+          if (this.cleanupTimer !== null) clearTimeout(this.cleanupTimer);
+          this.cleanupTimer = null;
+          return;
+        }
+        if (this.cleanupTimer !== null || this.pollingCleanup) return;
+        const interval = this.snapshot.trash.cleanup.status === "running"
+          ? CLEANUP_POLL_MS : CLEANUP_RETRY_POLL_MS;
+        this.cleanupTimer = setTimeout(() => {
+          this.cleanupTimer = null;
+          void this.refreshCleanup();
+        }, interval);
+      }
+
+      async refreshCleanup() {
+        if (!this.canPollCleanup() || this.pollingCleanup) return;
+        const seq = this.dialogSeq;
+        const previous = this.snapshot.trash;
+        this.pollingCleanup = true;
+        try {
+          const trash = await apiRequest("/state", undefined, AbortSignal.timeout(12000));
+          if (this.canPollCleanup() && seq === this.dialogSeq && previous === this.snapshot.trash) {
+            this.emit({ trash: { ...previous, cleanup: trash.cleanup } });
+          }
+        } catch (error) {
+          if (this.canPollCleanup() && seq === this.dialogSeq && previous === this.snapshot.trash) {
+            console.warn("[dsh-session-record-recycle] could not refresh cleanup status", error);
+            this.emit({ trash: { ...previous, cleanup: { status: "unavailable" } } });
+          }
+        } finally {
+          this.pollingCleanup = false;
+          this.scheduleCleanupRefresh();
+        }
+      }
+
       async refreshState() {
+        const seq = this.dialogSeq;
         try {
           const trash = await apiRequest("/state");
+          if (seq !== this.dialogSeq || this.disposed) return;
           this.emit({ trash, trashSelected: pruneTrashSelection(this.snapshot.trashSelected, trash) });
         } catch (error) {
           console.warn("[dsh-session-record-recycle] could not load recycle state", error);
@@ -359,6 +424,88 @@ window.__ModuleLoader__.load({
         if (this.snapshot.busy) return;
         this.dialogSeq += 1;
         this.emit({ dialog: { type: "trash" }, dialogError: null, busy: false });
+      }
+
+      async openManagement(action, option = action === "uninstall" ? "restore" : "keep") {
+        if (this.disposed || this.snapshot.busy || this.snapshot.toastBusy) return;
+        const seq = ++this.dialogSeq;
+        this.cancelToastTimer();
+        this.emit({
+          dialog: { type: "management", action, option },
+          trashLoading: true,
+          dialogError: null,
+          toast: null,
+        });
+        try {
+          const trash = await apiRequest("/state");
+          if (seq !== this.dialogSeq) return;
+          this.emit({ trash, trashLoading: false });
+        } catch (error) {
+          if (seq !== this.dialogSeq) return;
+          this.emit({ trash: null, trashLoading: false, dialogError: messageOf(error) });
+        }
+      }
+
+      chooseManagementOption(option) {
+        const dialog = this.snapshot.dialog;
+        if (dialog?.type !== "management" || this.snapshot.busy) return;
+        const safe = dialog.action === "uninstall" ? "restore" : "keep";
+        if (option !== safe && option !== "purge") return;
+        this.emit({ dialog: { ...dialog, option, confirmation: null }, dialogError: null });
+      }
+
+      async confirmManagement() {
+        const { dialog, busy, trashLoading, trash } = this.snapshot;
+        if (this.disposed || dialog?.type !== "management" || busy || trashLoading || !trash || dialog.needsRefresh) return;
+        const { action, option } = dialog;
+        const items = trash.trash;
+        if (option === "purge" && items.length > 0 && !dialog.confirmation) {
+          this.emit({
+            dialog: { ...dialog, confirmation: { ids: items.map(({ id }) => id), sessions: trash.totalSessions } },
+            dialogError: null,
+          });
+          return;
+        }
+
+        const ids = option === "keep" ? []
+          : option === "purge" ? dialog.confirmation?.ids ?? [] : items.map(({ id }) => id);
+        const seq = this.dialogSeq;
+        let completed = 0;
+        this.emit({ busy: true, dialogError: null });
+        try {
+          for (const id of ids) {
+            const result = await apiRequest(option === "purge" ? "/purge" : "/restore", { id });
+            if (seq !== this.dialogSeq) return;
+            completed += 1;
+            this.emit({ trash: result.state });
+            if (result.warnings?.length > 0) {
+              console.warn("[dsh-session-record-recycle] management preparation warnings", result.warnings);
+              throw new Error("处理会话时产生警告。请查看回收站和 DSH 日志后重试。");
+            }
+          }
+          if (option === "restore" && completed > 0) await refreshLists(this.ctx);
+          if (seq !== this.dialogSeq) return;
+          const result = await apiRequest("/manage", { action, option });
+          if (seq !== this.dialogSeq) return;
+          this.emit({ busy: false });
+          this.closeDialog();
+          this.showToast({
+            kind: "success",
+            text: result.application === "restart-required"
+              ? `已保存${managementLabel(action)}设置，重启 DSH 后生效`
+              : `已${managementLabel(action)}会话回收站`,
+          });
+        } catch (error) {
+          if (seq !== this.dialogSeq) return;
+          const needsRefresh = error?.status === undefined ||
+            ["trash-not-empty", "cleanup-not-complete", "purge-outcome-unknown"].includes(error?.code);
+          const prefix = completed > 0 ? `已处理 ${completed} 项。 ` : "";
+          this.emit({
+            busy: false,
+            dialog: { ...dialog, confirmation: null, needsRefresh },
+            dialogError: prefix + messageOf(error),
+          });
+        }
       }
 
       async restoreItem(id) {
@@ -577,6 +724,7 @@ window.__ModuleLoader__.load({
         const failedIds = [];
         const warnings = [];
         let imageCount = 0;
+        let uncertain = false;
         const sessionCountById = new Map(
           (this.snapshot.trash?.trash ?? []).map((item) => [
             item.id,
@@ -597,6 +745,10 @@ window.__ModuleLoader__.load({
               trashSelected: pruneTrashSelection(this.snapshot.trashSelected, result.state),
             });
           } catch (error) {
+            if (error?.code === "purge-outcome-unknown" || error?.status === undefined) {
+              uncertain = true;
+              break;
+            }
             failed += 1;
             lastError = messageOf(error);
             failedIds.push(id);
@@ -607,11 +759,21 @@ window.__ModuleLoader__.load({
           }
         }
         if (seq !== this.dialogSeq) return;
+        if (uncertain) {
+          const summary = completed > 0 ? `已确认永久删除 ${completedSessions} 个会话。 ` : "";
+          this.emit({
+            busy: false,
+            dialog: { type: "trash" },
+            dialogError: summary + "有一项删除结果待确认，请刷新回收站查看状态。",
+          });
+          if (completed > 0) await refreshLists(this.ctx);
+          return;
+        }
         if (failed > 0 && isAll) {
           this.emit({
             busy: false,
             dialog: { type: "trash" },
-            dialogError: `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败并保留在回收站：${lastError}`,
+            dialogError: `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败：${lastError}`,
             trashSelected: [],
           });
           await refreshLists(this.ctx);
@@ -631,7 +793,7 @@ window.__ModuleLoader__.load({
           this.emit({
             busy: false,
             dialog: { type: "trash" },
-            dialogError: `已永久删除 ${completedSessions} 个选中的会话，另有 ${failed} 项失败并保留在回收站：${lastError}`,
+            dialogError: `已永久删除 ${completedSessions} 个选中的会话，另有 ${failed} 项失败：${lastError}`,
             trashSelected: failedIds,
           });
           await refreshLists(this.ctx);
@@ -658,6 +820,10 @@ window.__ModuleLoader__.load({
         const detailParts = [];
         if (imageCount > 0) detailParts.push(`另外清理了 ${imageCount} 个独占图片对象。`);
         if (warnings.length > 0) detailParts.push(`有 ${warnings.length} 条清理警告。`);
+        const cleanup = this.snapshot.trash?.cleanup;
+        if (cleanup?.status === "running" || cleanup?.status === "retry-pending") {
+          detailParts.push(cleanupStatusText(cleanup));
+        }
         this.showToast({
           kind: "success",
           text: isAll
@@ -1009,8 +1175,88 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function cleanupStatusText(cleanup) {
+      switch (cleanup?.status) {
+        case "running": return "正在清理已删除会话的缓存和独占图片…";
+        case "retry-pending": return `有 ${cleanup.pendingCount} 项后台清理失败，DSH 会自动重试。`;
+        case "complete": return "已删除会话的后台清理已完成。";
+        case "unavailable": return "暂时无法确认后台清理状态，可刷新状态或查看 DSH 日志。";
+        default: return "";
+      }
+    }
+
+    function ManagementActions({ subject }) {
+      const pkg = subject?.kind === "bundle" ? subject.pkg : null;
+      if (pkg?.name !== PLUGIN_NAME || pkg.official) return null;
+      return h(React.Fragment, null,
+        pkg.enabled ? h("button", {
+          type: "button",
+          className: "dsr-btn dsr-btn--small",
+          onClick: () => void store.openManagement("disable"),
+        }, "禁用选项") : null,
+        pkg.installed ? h("button", {
+          type: "button",
+          className: "dsr-btn dsr-btn--small",
+          onClick: () => void store.openManagement("uninstall"),
+        }, "卸载选项") : null,
+      );
+    }
+
+    function ManagementDialog({ dialog, snapshot }) {
+      const actionLabel = managementLabel(dialog.action);
+      const uninstall = dialog.action === "uninstall";
+      const { confirmation } = dialog;
+      const { trash, trashLoading, busy, dialogError } = snapshot;
+      const requiresRefresh = dialog.needsRefresh || !trash;
+      const safe = uninstall ? "restore" : "keep";
+      const option = (id, title, detail) => h("label", { className: "dsr-management-option" },
+        h("input", {
+          type: "radio", className: "dsr-check-input", name: "dsr-management-option", value: id,
+          checked: dialog.option === id, disabled: busy, onChange: () => store.chooseManagementOption(id),
+        }),
+        h("span", null, title, h("span", { className: "dsr-muted dsr-option-detail" }, detail)),
+      );
+      const goBack = () => confirmation ? store.chooseManagementOption("purge") : store.closeDialog();
+      return h(DialogFrame, {
+        dialog, snapshot,
+        title: confirmation ? "确认永久删除回收站数据？" : `${actionLabel}会话回收站`,
+        descriptionId: "dsr-dialog-description",
+        onEscape: goBack,
+        actions: [
+          h("button", {
+            type: "button", className: "dsr-btn", key: "cancel", onClick: goBack, disabled: busy,
+          }, confirmation ? "返回" : "取消"),
+          h("button", {
+            type: "button", key: "continue", disabled: busy || trashLoading,
+            className: `dsr-btn ${confirmation ? "dsr-btn--danger" : "dsr-btn--primary"}`,
+            onClick: requiresRefresh
+              ? () => void store.openManagement(dialog.action, dialog.option)
+              : () => void store.confirmManagement(),
+          }, busy ? "正在处理…" : requiresRefresh ? "刷新回收站" : confirmation
+            ? `永久删除并${actionLabel}` : `继续${actionLabel}`),
+        ],
+      }, h("div", { id: "dsr-dialog-description" },
+        dialogError ? h(Alert, null, dialogError) : null,
+        trashLoading ? h("p", { role: "status" }, "正在读取回收站…") : null,
+        !trashLoading && trash && (confirmation
+          ? h("p", { className: "dsr-danger-line" },
+            `将永久删除回收站内 ${confirmation.sessions} 个会话，清理完成后再${actionLabel}。此操作不可恢复。`)
+          : h(React.Fragment, null,
+            h("p", { className: "dsr-lead" }, `回收站中有 ${trash.totalSessions} 个会话，约 ${formatBytes(trash.totalBytes)}。`),
+            h("fieldset", { className: "dsr-management-options" },
+              h("legend", null, `选择${actionLabel}前如何处理这些会话`),
+              uninstall
+                ? option(safe, "恢复回收站数据", "将会话移回 DSH，会话恢复后再卸载插件。")
+                : option(safe, "保留回收站数据", "重新启用后，可以继续恢复或彻底删除。"),
+              option("purge", "彻底删除回收站数据", "永久删除会话并清理独占图片和缓存。"),
+            ),
+          )),
+      ));
+    }
+
     function TrashDialog({ snapshot }) {
       const trash = snapshot.trash;
+      const cleanupMessage = cleanupStatusText(trash?.cleanup);
       const items = trash?.trash ?? [];
       const pagination = paginateTrash(trash, snapshot.trashPage ?? 0);
       const selectedIds = new Set(Array.isArray(snapshot.trashSelected) ? snapshot.trashSelected : []);
@@ -1172,14 +1418,14 @@ window.__ModuleLoader__.load({
           descriptionId: "dsr-dialog-description",
           onEscape: () => store.closeDialog(),
           actions: [
-            snapshot.dialogError
+            snapshot.dialogError || trash?.cleanup?.status === "unavailable"
               ? h("button", {
                   type: "button",
                   className: "dsr-btn",
                   key: "retry",
                   onClick: () => void store.openTrash(),
                   disabled: snapshot.busy,
-                }, "重试")
+                }, "刷新状态")
               : null,
             items.length > 0
               ? h("button", {
@@ -1211,6 +1457,7 @@ window.__ModuleLoader__.load({
           snapshot.trashLoading && trash
             ? h("p", { className: "dsr-muted dsr-tiny", role: "status" }, "正在刷新…")
             : null,
+          cleanupMessage ? h("p", { className: "dsr-tip", role: "status" }, cleanupMessage) : null,
           content,
           h(
             "div",
@@ -1367,14 +1614,22 @@ window.__ModuleLoader__.load({
         dialogView = h(TrashDialog, { snapshot });
       } else if (dialog?.type === "purge") {
         dialogView = h(PurgeDialog, { dialog, snapshot });
+      } else if (dialog?.type === "management") {
+        dialogView = h(ManagementDialog, { dialog, snapshot });
       }
-      return h(
-        React.Fragment,
-        null,
-        h("style", { "data-dsr-style": "true", dangerouslySetInnerHTML: { __html: STYLE_TEXT } }),
-        dialogView,
-        snapshot.toast ? h(Toast, { toast: snapshot.toast, busy: snapshot.toastBusy }) : null,
-      );
+      const toastView = snapshot.toast ? h(Toast, { toast: snapshot.toast, busy: snapshot.toastBusy }) : null;
+      const styleEl = h("style", { "data-dsr-style": "true", dangerouslySetInnerHTML: { __html: STYLE_TEXT } });
+      const portalTarget = typeof document !== "undefined" ? document.body : null;
+      if (createPortal && portalTarget) {
+        return h(
+          React.Fragment,
+          null,
+          styleEl,
+          dialogView ? createPortal(dialogView, portalTarget) : null,
+          toastView ? createPortal(toastView, portalTarget) : null,
+        );
+      }
+      return h(React.Fragment, null, styleEl, dialogView, toastView);
     }
 
     const STYLE_TEXT = `
@@ -1382,6 +1637,7 @@ window.__ModuleLoader__.load({
   position: fixed; inset: 0; z-index: 1200;
   display: flex; align-items: center; justify-content: center;
   box-sizing: border-box; padding: 24px;
+  -webkit-app-region: no-drag;
   background: var(--dsw-alias-bg-mask-1, rgba(15, 23, 42, .45));
   font-family: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif);
   -webkit-font-smoothing: antialiased;
@@ -1432,6 +1688,11 @@ window.__ModuleLoader__.load({
 .dsr-btn--danger-quiet { border-color: var(--dsw-alias-state-error-secondary, rgba(180,35,24,.3)); color: var(--dsw-alias-label-error, #b42318); }
 .dsr-btn--danger-quiet:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, rgba(180,35,24,.06)); }
 .dsr-btn--small { min-height: 28px; padding: 0 10px; font-size: 12px; line-height: 18px; }
+.dsr-management-options { display: grid; gap: 8px; min-width: 0; padding: 0; border: 0; margin: 12px 0; }
+.dsr-management-options > legend { padding: 0; margin-bottom: 8px; }
+.dsr-management-option { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 8px; cursor: pointer; }
+.dsr-management-option > input { margin-top: 3px; }
+.dsr-option-detail { display: block; }
 .dsr-btn--left { margin-right: auto; }
 .dsr-trash-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #475467); }
 .dsr-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
@@ -1459,7 +1720,7 @@ window.__ModuleLoader__.load({
 .dsr-tip { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); color: var(--dsw-alias-label-tertiary, #667085); font-size: 12px; }
 .dsr-danger-line { margin: 0 0 12px; color: var(--dsw-alias-label-error, #b42318); font-weight: 600; }
 .dsr-not-touch { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); color: var(--dsw-alias-label-secondary, #475467); font-size: 12px; }
-.dsr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1300; box-sizing: border-box; width: max-content; max-width: min(560px, calc(100vw - 32px)); display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.12)); border-radius: 12px; background: var(--dsw-alias-toast-bg, #172033); color: var(--dsw-alias-toast-label, #fff); box-shadow: 0 12px 36px rgba(0,0,0,.22); font-size: 14px; line-height: 1.5; }
+.dsr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1300; -webkit-app-region: no-drag; box-sizing: border-box; width: max-content; max-width: min(560px, calc(100vw - 32px)); display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.12)); border-radius: 12px; background: var(--dsw-alias-toast-bg, #172033); color: var(--dsw-alias-toast-label, #fff); box-shadow: 0 12px 36px rgba(0,0,0,.22); font-size: 14px; line-height: 1.5; }
 .dsr-toast--error { border-color: var(--dsw-alias-state-error-primary, #b42318); }
 .dsr-toast-text { min-width: 0; display: flex; flex-direction: column; }
 .dsr-toast-text span { margin-top: 2px; opacity: .8; font-size: 12px; }
@@ -1507,6 +1768,12 @@ window.__ModuleLoader__.load({
         ctx.slots.register(
           { name: OVERLAY_SLOT, id: "dsh-session-record-recycle.overlay", order: 50 },
           OverlayRoot,
+        ),
+      );
+      ctx.slots.inject(PLUGIN_DETAIL_ACTIONS_SLOT, () =>
+        ctx.slots.register(
+          { name: PLUGIN_DETAIL_ACTIONS_SLOT, id: "dsh-session-record-recycle.management", order: 50 },
+          ManagementActions,
         ),
       );
       void store.refreshState();

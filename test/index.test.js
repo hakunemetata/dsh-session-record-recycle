@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { apply as applyPlugin } from "../index.js";
@@ -11,7 +12,7 @@ const OWNER = { principal: { kind: "owner" } };
 test("package metadata: engines.dsh covers the verified DSH compatibility range", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.engines.dsh, ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1");
-  assert.equal(pkg.version, "2.0.0");
+  assert.equal(pkg.version, "2.1.0");
 });
 
 class FakeResponse {
@@ -39,11 +40,10 @@ class FakeResponse {
   }
 }
 
-async function setupServer(t, { connection } = {}) {
-  const world = await createWorld();
-  t.after(() => world.cleanup());
+function mountPlugin(world, options = {}, connection) {
   const routes = [];
   const listeners = new Map();
+  const disposers = [];
   const ctx = {
     ...world.ctx,
     ...(connection === undefined ? {} : { connection }),
@@ -54,8 +54,7 @@ async function setupServer(t, { connection } = {}) {
       return () => registered.delete(listener);
     },
     effect(callback) {
-      const dispose = callback();
-      return dispose;
+      disposers.unshift(callback());
     },
     webServer: {
       register(route) {
@@ -64,12 +63,25 @@ async function setupServer(t, { connection } = {}) {
       },
     },
   };
-  applyPlugin(ctx, world.serviceOptions);
+  applyPlugin(ctx, { ...world.serviceOptions, ...options });
   assert.equal(routes.length, 1);
   const fire = (event, payload) => {
     for (const listener of listeners.get(event) ?? []) listener(payload);
   };
-  return { world, ctx, route: routes[0], routes, fire };
+  return {
+    world, ctx, route: routes[0], routes, fire,
+    dispose: () => Promise.all(disposers.splice(0).map((dispose) => dispose())),
+  };
+}
+
+async function setupServer(t, { connection } = {}) {
+  const world = await createWorld();
+  const plugin = mountPlugin(world, {}, connection);
+  t.after(async () => {
+    await plugin.dispose();
+    await world.cleanup();
+  });
+  return plugin;
 }
 
 async function call(route, options = {}) {
@@ -115,6 +127,160 @@ test("apply 注册 owner 鉴权的 prefix 路由", async (t) => {
   assert.equal(route.auth, "required");
   assert.equal(typeof route.handler, "function");
   assert.equal(typeof ctx.webServer.register, "function");
+});
+
+test("管理路由只接受 owner，保护尚未处理的回收站，并允许原样禁用", async (t) => {
+  const world = await createWorld();
+  let plugin;
+  t.after(async () => { await plugin?.dispose(); await world.cleanup(); });
+  await addSession(world, { id: "root", lines: [{ type: "message", content: "keep" }] });
+  const preview = await world.service.preview("root");
+  const moved = await world.service.moveToTrash("root", preview.token);
+  const starting = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const calls = [];
+  world.ctx.pluginManager = {
+    async setBundleEnabled(...args) {
+      calls.push(args);
+      starting.resolve();
+      await resume.promise;
+      return { application: "applied" };
+    },
+    async removeBundle(...args) { calls.push(args); return { application: "applied" }; },
+  };
+  plugin = mountPlugin(world);
+  const manage = (body, peer = OWNER) => call(plugin.route, {
+    method: "POST", url: `${API_PREFIX}/manage`, body, peer,
+  });
+  assert.equal((await manage({ action: "disable", option: "keep" }, { principal: { kind: "guest" } })).status, 403);
+  assert.equal((await manage({ action: "uninstall", option: "keep" })).status, 400);
+  assert.equal((await manage({ action: "uninstall", option: "restore" })).body.code, "trash-not-empty");
+  assert.deepEqual(calls, []);
+
+  const disabling = manage({ action: "disable", option: "keep", target: "another-plugin" });
+  try {
+    assert.equal(await Promise.race([starting.promise, disabling]), undefined);
+    const blocked = await call(plugin.route, {
+      method: "POST", url: `${API_PREFIX}/restore`, body: { id: moved.itemId },
+    });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.code, "plugin-management-pending");
+  } finally {
+    resume.resolve();
+    await disabling;
+  }
+  assert.equal((await disabling).body.result.application, "applied");
+  assert.deepEqual(calls, [["dsh-session-record-recycle", false]]);
+  assert.equal((await world.service.state()).totalItems, 1);
+});
+
+test("卸载管理请求允许 DSH 等待插件销毁，不会与事务队列互相等待", { timeout: 3000 }, async (t) => {
+  const world = await createWorld();
+  let plugin;
+  t.after(async () => { await plugin?.dispose(); await world.cleanup(); });
+  const calls = [];
+  world.ctx.pluginManager = {
+    async removeBundle(name) {
+      calls.push(name);
+      await plugin.dispose();
+      return { application: "applied" };
+    },
+  };
+  plugin = mountPlugin(world);
+  const result = await call(plugin.route, {
+    method: "POST", url: `${API_PREFIX}/manage`, body: { action: "uninstall", option: "restore" },
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(calls, ["dsh-session-record-recycle"]);
+});
+
+test("永久删除后若仍有后台清理待重试，管理路由不会卸载插件", async (t) => {
+  const world = await createWorld();
+  let plugin;
+  t.after(async () => { await plugin?.dispose(); await world.cleanup(); });
+  const image = await addImageObject(world, "management-pending");
+  await addSession(world, { id: "root", lines: [imageReference(image.hash)] });
+  const preview = await world.service.preview("root");
+  const { itemId } = await world.service.moveToTrash("root", preview.token);
+  await addSession(world, { id: "other", lines: ["{broken"] });
+  await world.service.purge(itemId);
+  await world.service.waitForPendingCleanup();
+  assert.equal((await world.service.state()).cleanup.status, "retry-pending");
+  const calls = [];
+  world.ctx.pluginManager = {
+    async removeBundle(name) { calls.push(name); return { application: "applied" }; },
+  };
+  plugin = mountPlugin(world);
+  const result = await call(plugin.route, {
+    method: "POST", url: `${API_PREFIX}/manage`, body: { action: "uninstall", option: "purge" },
+  });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, "cleanup-not-complete");
+  assert.equal(await exists(image.objectPath), true);
+  assert.deepEqual(calls, []);
+});
+
+test("重载时等待已开始的恢复，旧路由拒绝新操作", async (t) => {
+  const world = await createWorld();
+  let old;
+  let fresh;
+  let restore;
+  let state;
+  const renamed = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  t.after(async () => {
+    resume.resolve();
+    await restore;
+    await state;
+    await old?.dispose();
+    await fresh?.dispose();
+    await world.cleanup();
+  });
+  const root = await addSession(world, { id: "root", lines: [{ type: "message", content: "root" }] });
+  const preview = await world.service.preview("root");
+  const { itemId } = await world.service.moveToTrash("root", preview.token);
+  old = mountPlugin(world, {
+    async onStep(name) {
+      if (name === "restore-after-rename") {
+        renamed.resolve();
+        await resume.promise;
+      }
+    },
+  });
+  const restoreRequest = { method: "POST", url: `${API_PREFIX}/restore`, body: { id: itemId } };
+  restore = call(old.route, restoreRequest);
+  assert.equal(await Promise.race([renamed.promise, restore]), undefined);
+
+  // Simulate a Host starting the next instance before awaiting disposal.
+  let drained = false;
+  const disposing = old.dispose().then(() => { drained = true; });
+  const { store } = world.newService();
+  const loadJournal = store.loadJournal.bind(store);
+  let checked = false;
+  store.loadJournal = () => {
+    checked = true;
+    return loadJournal();
+  };
+  fresh = mountPlugin(world, { store });
+  state = call(fresh.route);
+  try {
+    const rejected = call(old.route, restoreRequest);
+    const beforeDrain = await Promise.race([rejected, disposing]);
+    assert.equal(drained, false);
+    assert.equal(beforeDrain.status, 503);
+    assert.equal(beforeDrain.body.code, "recycle-unloading");
+    assert.equal(checked, false, "新实例尚未读取旧事务的 journal");
+    assert.equal(await exists(root.logPath), true);
+  } finally {
+    resume.resolve();
+    await disposing;
+  }
+
+  assert.equal((await restore).status, 200);
+  assert.equal((await state).body.result.totalItems, 0);
+  assert.equal(checked, true);
+  assert.equal(await exists(world.service.store.journalPath), false);
+  assert.equal(await readFileSync(root.logPath, "utf8"), root.text);
 });
 
 test("HTTP 全链路：preview → move → state → restore → preview → move → purge", async (t) => {
@@ -359,9 +525,9 @@ test("GET state 忽略查询串，错误响应也不缓存且是 JSON", async (t
   assert.match(missing.headers["content-type"], /^application\/json/);
 });
 
-test("卸载事件：只有本包的 remove/remove started 会异步清空回收站", async (t) => {
+test("卸载或更新事件不会自动清空回收站（卸载默认保留）", async (t) => {
   const { world, route, fire } = await setupServer(t);
-  const image = await addImageObject(world, "uninstall-by-remove-event");
+  const image = await addImageObject(world, "uninstall-must-not-wipe");
   await addSession(world, {
     id: "root",
     lines: [imageReference(image.hash)],
@@ -385,51 +551,17 @@ test("卸载事件：只有本包的 remove/remove started 会异步清空回收
     target: "dsh-session-record-recycle",
     phase: "started",
   };
-  for (const ignored of [
-    { ...operation, phase: "settled" },
-    { ...operation, reason: "plugin" },
-    { ...operation, target: "another-plugin" },
-  ]) {
-    fire("plugin-manager/operation", ignored);
-  }
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal((await call(route)).body.result.totalItems, 1);
-  assert.equal(await exists(image.objectPath), true);
-
-  fire("plugin-manager/operation", operation);
-  await waitFor(async () => (await call(route)).body.result.totalItems === 0);
-  await waitFor(async () => !(await exists(image.objectPath)));
-});
-
-test("插件更新：官方 update-state 的 removing/restoring 不会触发回收站清空", async (t) => {
-  const { world, route, fire } = await setupServer(t);
-  await addSession(world, { id: "root" });
-  const preview = await call(route, {
-    method: "POST",
-    url: `${API_PREFIX}/preview`,
-    body: { sessionId: "root" },
-  });
-  await call(route, {
-    method: "POST",
-    url: `${API_PREFIX}/move`,
-    body: { sessionId: "root", token: preview.body.result.token },
-  });
-
-  const operation = {
-    id: "op-update",
-    reason: "remove",
-    stage: "remove",
-    target: "dsh-session-record-recycle",
-    phase: "started",
-  };
   for (const step of ["removing", "restoring"]) {
     fire("plugin-manager/update-state", { requestId: `update-${step}`, step });
     fire("plugin-manager/operation", operation);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal((await call(route)).body.result.totalItems, 1);
   }
-
-  // update-state 标志应在下一个 task 自动过期，之后真正的卸载仍必须清空。
+  fire("plugin-manager/operation", { ...operation, phase: "settled" });
+  fire("plugin-manager/operation", { ...operation, reason: "plugin" });
+  fire("plugin-manager/operation", { ...operation, target: "another-plugin" });
   fire("plugin-manager/operation", operation);
-  await waitFor(async () => (await call(route)).body.result.totalItems === 0);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  assert.equal((await call(route)).body.result.totalItems, 1);
+  assert.equal(await exists(image.objectPath), true);
+  assert.equal(await exists(path.join(world.sessionRoot, "project-a", "root")), false);
 });

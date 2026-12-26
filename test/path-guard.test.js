@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  assertContainedPath,
   assertImageObjectPath,
   assertSessionDirectory,
   resolveStoredRelative,
@@ -83,6 +84,62 @@ test("assertSessionDirectory 拒绝指向根外的 symlink", async (t) => {
   await assert.rejects(
     assertSessionDirectory(sessionRoot, linkDir),
     assertRecycleError("unsafe-session-path"),
+  );
+});
+
+test("assertSessionDirectory 拒绝父级项目目录是 symlink（即使目标仍在根内）", async (t) => {
+  const root = await tempRoot(t);
+  const sessionRoot = path.join(root, "sessions");
+  const realProject = path.join(sessionRoot, "real-project");
+  const realDir = path.join(realProject, "session-id");
+  const linkProject = path.join(sessionRoot, "linked-project");
+  await fsp.mkdir(realDir, { recursive: true });
+  await fsp.symlink(realProject, linkProject, "dir");
+
+  await assert.rejects(
+    assertSessionDirectory(sessionRoot, path.join(linkProject, "session-id")),
+    assertRecycleError("unsafe-session-path"),
+  );
+});
+
+test("assertContainedPath 接受合法别名根目录，拒绝中间段或末级符号链接", async (t) => {
+  const root = await tempRoot(t);
+  const realHome = path.join(root, "real-dsh");
+  const aliasHome = path.join(root, "alias-dsh");
+  const outside = path.join(root, "outside");
+  await fsp.mkdir(path.join(realHome, "a", "b"), { recursive: true });
+  await fsp.writeFile(path.join(realHome, "a", "b", "leaf.json"), "{}");
+  await fsp.mkdir(outside, { recursive: true });
+  await fsp.writeFile(path.join(outside, "leaf.json"), "outside");
+  await fsp.symlink(realHome, aliasHome, "dir");
+
+  const ok = await assertContainedPath(aliasHome, ["a", "b", "leaf.json"], { leafKind: "file" });
+  assert.equal(ok.exists, true);
+  assert.equal(ok.root, await fsp.realpath(realHome));
+  assert.equal(ok.path, await fsp.realpath(path.join(realHome, "a", "b", "leaf.json")));
+
+  const missing = await assertContainedPath(aliasHome, ["a", "missing", "leaf.json"], {
+    allowMissing: true,
+    leafKind: "file",
+  });
+  assert.equal(missing.exists, false);
+
+  await fsp.symlink(outside, path.join(realHome, "linked-parent"), "dir");
+  await assert.rejects(
+    assertContainedPath(aliasHome, ["linked-parent", "leaf.json"], {
+      allowMissing: true,
+      leafKind: "file",
+      code: "unsafe-test-path",
+    }),
+    assertRecycleError("unsafe-test-path"),
+  );
+  await assert.rejects(
+    assertContainedPath(aliasHome, ["linked-parent", "nonexistent.json"], {
+      allowMissing: true,
+      leafKind: "file",
+      code: "unsafe-test-path",
+    }),
+    assertRecycleError("unsafe-test-path"),
   );
 });
 

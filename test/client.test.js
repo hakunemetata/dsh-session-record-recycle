@@ -39,7 +39,7 @@ const PLAN = {
   ],
 };
 
-function loadClient() {
+function loadClient({ withReactDom = false } = {}) {
   let definition;
   const window = {
     __ModuleLoader__: {
@@ -52,6 +52,8 @@ function loadClient() {
   assert.equal(definition.id, "dsh-session-record-recycle");
 
   const Fragment = Symbol("Fragment");
+  const Portal = Symbol("Portal");
+  const portals = [];
   const React = {
     Fragment,
     createElement(type, props, ...children) {
@@ -71,14 +73,21 @@ function loadClient() {
       return [value, () => {}];
     },
   };
+  const ReactDOM = {
+    createPortal(children, container) {
+      portals.push({ children, container });
+      return { type: Portal, props: { children, container } };
+    },
+  };
   const required = [];
   const plugin = definition.factory((name) => {
     required.push(name);
     if (name === "react") return React;
+    if (name === "react-dom" && withReactDom) return ReactDOM;
     throw new Error(`unexpected require: ${name}`);
   });
-  assert.deepEqual(required, ["react"]);
-  return { definition, plugin, React };
+  assert.deepEqual(required, ["react", "react-dom"]);
+  return { definition, plugin, React, Portal, portals };
 }
 
 function textOf(node) {
@@ -209,13 +218,44 @@ function quietWarnings(t) {
   return fn;
 }
 
-test("客户端按 ModuleLoader 形式加载，React 是唯一 require", () => {
+test("客户端按 ModuleLoader 形式加载，仅按需 require react 与可选 react-dom", () => {
   const { plugin, React } = loadClient();
   assert.deepEqual(plugin.inject, ["slots", "sessions", "workspaces", "uiWorkspace"]);
   assert.equal(typeof plugin.apply, "function");
   assert.equal(typeof plugin.__testing.RecycleStore, "function");
   assert.equal(typeof plugin.__testing.getStore, "function");
   assert.equal(typeof React.createElement, "function");
+});
+
+test("OverlayRoot 在可用 react-dom 与 document.body 时通过 Portal 挂载弹窗与 Toast，避免被 shell.overlay 层叠上下文截断", (t) => {
+  const { plugin, portals } = loadClient({ withReactDom: true });
+  const fakeBody = { tagName: "BODY" };
+  const originalDocument = globalThis.document;
+  globalThis.document = { body: fakeBody };
+  t.after(() => {
+    globalThis.document = originalDocument;
+  });
+
+  const { ctx } = makeCtx();
+  ctx.slots = { inject() {}, register() {} };
+  mockFetch(t, () => ({ result: STATE_WITH_ITEM }));
+  plugin.apply(ctx);
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+
+  store.emit({
+    dialog: { type: "trash" },
+    trash: STATE_WITH_ITEM,
+    toast: { id: 1, kind: "success", text: "已移入回收站" },
+  });
+
+  const tree = plugin.__testing.OverlayRoot();
+  assert.equal(portals.length, 2, "弹窗与 Toast 均应通过 createPortal 挂载到 document.body");
+  assert.equal(portals[0].container, fakeBody);
+  assert.equal(portals[1].container, fakeBody);
+  assert.match(textOf(tree), /会话回收站/);
+  assert.match(textOf(tree), /已移入回收站/);
+  assert.match(tree.props.children[0].props.dangerouslySetInnerHTML.__html, /-webkit-app-region:\s*no-drag/);
 });
 
 test("客户端声明 sessions/workspaces/uiWorkspace 注入，确认删除后清空主面板不会缺注入", () => {
@@ -247,7 +287,7 @@ test("formatBytes / formatTime / shortId 处理边界值", () => {
   assert.equal(shortId(undefined), "");
 });
 
-test("apply 注册三个 slot、使用稳定 id/order，并拉取 state", async (t) => {
+test("apply 注册会话、回收站和插件详情 slot，并拉取 state", async (t) => {
   const { plugin } = loadClient();
   const calls = mockFetch(t, ({ url }) => {
     assert.equal(apiPath(url), "/state");
@@ -274,6 +314,7 @@ test("apply 注册三个 slot、使用稳定 id/order，并拉取 state", async 
     "sidebar.workspaces.session.menu.item",
     "sidebar.footer.action",
     "shell.overlay",
+    "plugins.detail.actions",
   ]);
   assert.deepEqual(
     registered.map(({ meta }) => [meta.name, meta.id, meta.order]),
@@ -281,12 +322,89 @@ test("apply 注册三个 slot、使用稳定 id/order，并拉取 state", async 
       ["sidebar.workspaces.session.menu.item", "dsh-session-record-recycle.delete", 50],
       ["sidebar.footer.action", "dsh-session-record-recycle.footer", 50],
       ["shell.overlay", "dsh-session-record-recycle.overlay", 50],
+      ["plugins.detail.actions", "dsh-session-record-recycle.management", 50],
     ],
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "GET");
+  const actions = registered.at(-1).component;
+  assert.equal(actions({ subject: { kind: "bundle", pkg: { name: "another-plugin", enabled: true } } }), null);
+  assert.match(textOf(actions({ subject: { kind: "bundle",
+    pkg: { name: "dsh-session-record-recycle", enabled: true, installed: true, official: false } } })), /禁用选项卸载选项/);
   assert.equal(plugin.__testing.getStore().getSnapshot().trash.totalItems, 1);
   plugin.__testing.getStore().dispose();
+});
+
+test("禁用与卸载向导分别默认保留和恢复，卸载在恢复成功后提交", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url }) => {
+    switch (apiPath(url)) {
+      case "/state": return { result: STATE_WITH_ITEM };
+      case "/restore": return { result: { state: EMPTY_STATE, warnings: [] } };
+      case "/manage": return { result: { application: "applied" } };
+      default: throw new Error(`Unexpected path: ${url}`);
+    }
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  await store.openManagement("disable");
+  assert.equal(store.getSnapshot().dialog.option, "keep");
+  await store.confirmManagement();
+  assert.deepEqual(calls[1].body, { action: "disable", option: "keep" });
+  await store.openManagement("uninstall");
+  assert.equal(store.getSnapshot().dialog.option, "restore");
+  store.chooseManagementOption("keep");
+  assert.equal(store.getSnapshot().dialog.option, "restore");
+  await store.confirmManagement();
+  assert.deepEqual(calls.slice(3).map((call) => [apiPath(call.url), call.body]), [
+    ["/restore", { id: ITEM.id }],
+    ["/manage", { action: "uninstall", option: "restore" }],
+  ]);
+  assert.equal(store.getSnapshot().dialog, null);
+});
+
+test("向导永久删除需要再次确认，保留待清理状态并报告管理操作被拒绝", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url }) => {
+    switch (apiPath(url)) {
+      case "/state": return { result: STATE_WITH_ITEM };
+      case "/purge": return { result: { state: { ...EMPTY_STATE, cleanup: { status: "running" } }, warnings: [] } };
+      case "/manage": return { status: 409, payload: { ok: false, code: "cleanup-not-complete", error: "后台清理尚未完成" } };
+      default: throw new Error(`Unexpected path: ${url}`);
+    }
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  await store.openManagement("disable");
+  store.chooseManagementOption("purge");
+  await store.confirmManagement();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(store.getSnapshot().dialog.confirmation, { ids: [ITEM.id], sessions: 2 });
+  await store.confirmManagement();
+  assert.deepEqual(calls.slice(1).map((call) => [apiPath(call.url), call.body]), [
+    ["/purge", { id: ITEM.id }],
+    ["/manage", { action: "disable", option: "purge" }],
+  ]);
+  assert.equal(store.getSnapshot().dialog.type, "management");
+  assert.equal(store.getSnapshot().dialog.needsRefresh, true);
+  assert.match(store.getSnapshot().dialogError, /后台清理尚未完成/);
+});
+
+test("向导恢复失败时保留插件和回收站面板入口", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, ({ url }) => apiPath(url) === "/state" ? { result: STATE_WITH_ITEM }
+    : { status: 409, payload: { ok: false, code: "restore-session-id-in-use", error: "有会话已使用相同 ID" } });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  await store.openManagement("uninstall");
+  await store.confirmManagement();
+  assert.deepEqual(calls.map((call) => apiPath(call.url)), ["/state", "/restore"]);
+  assert.equal(store.getSnapshot().dialog.type, "management");
+  assert.match(store.getSnapshot().dialogError, /相同 ID/);
+  assert.equal(store.getSnapshot().trash.totalItems, 1);
 });
 
 test("openDelete：loading → ready，传 sessionLabel，ready 后可确认", async (t) => {
@@ -586,7 +704,7 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.equal(
     store.getSnapshot().dialogError,
-    "已永久删除 2 个会话，另有 1 项失败并保留在回收站：仍有引用",
+    "已永久删除 2 个会话，另有 1 项失败：仍有引用",
   );
   assert.equal(store.getSnapshot().busy, false);
 
@@ -596,6 +714,66 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.equal(store.getSnapshot().dialog.type, "purge");
   assert.equal(store.getSnapshot().dialogError, "删除失败");
   assert.equal(store.getSnapshot().busy, false);
+});
+
+test("回收站清理状态：从清理中、待重试到完成，退出面板时停止查询", async (t) => {
+  const { plugin } = loadClient();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const running = { ...EMPTY_STATE, cleanup: { status: "running" } };
+  const waiting = { ...EMPTY_STATE, cleanup: { status: "retry-pending", pendingCount: 2 } };
+  const complete = { ...EMPTY_STATE, cleanup: { status: "complete" } };
+  const responses = [STATE_WITH_ITEM, running, waiting, complete];
+  const calls = mockFetch(t, ({ url }) => {
+    const result = responses.shift();
+    if (apiPath(url) === "/purge") return { result: { state: result, cleanupPending: true } };
+    assert.equal(apiPath(url), "/state");
+    return { result };
+  });
+  const { ctx } = makeCtx();
+  ctx.slots = { inject() {} };
+  plugin.apply(ctx);
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  await flush();
+  store.askPurge(ITEM.id);
+  await store.confirmPurge();
+  const overlayText = () => textOf(plugin.__testing.OverlayRoot());
+  assert.match(overlayText(), /正在清理已删除会话的缓存和独占图片/);
+  assert.match(store.getSnapshot().toast.detail, /正在清理/);
+
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.match(overlayText(), /有 2 项后台清理失败，DSH 会自动重试/);
+  t.mock.timers.tick(15000);
+  await flush();
+  assert.match(overlayText(), /已删除会话的后台清理已完成/);
+  assert.equal(calls.length, 4);
+
+  store.emit({ trash: running });
+  store.closeDialog();
+  t.mock.timers.tick(15000);
+  assert.equal(calls.length, 4);
+});
+
+test("批量永久删除：结果待确认时暂停批次并提示刷新", async (t) => {
+  const { plugin } = loadClient();
+  const calls = mockFetch(t, () => ({
+    status: 500,
+    payload: { ok: false, code: "purge-outcome-unknown", error: "请刷新回收站" },
+  }));
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({
+    dialog: { type: "trash" },
+    trash: { ...STATE_WITH_ITEM, trash: [ITEM, { ...ITEM, id: "item-2" }], totalItems: 2 },
+  });
+  store.askPurgeAll();
+  await store.confirmPurge();
+  assert.deepEqual(calls.map((call) => call.body), [{ id: ITEM.id }]);
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().dialogError, "有一项删除结果待确认，请刷新回收站查看状态。");
 });
 
 test("回收站多选状态：逐项/本页全选/取消/关闭重置及清理失效选择", async (t) => {
@@ -747,7 +925,7 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.match(
     store.getSnapshot().dialogError,
-    /已永久删除 4 个选中的会话，另有 1 项失败并保留在回收站：仍有引用/,
+    /已永久删除 4 个选中的会话，另有 1 项失败：仍有引用/,
   );
   assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
   assert.equal(store.getSnapshot().busy, false);
@@ -762,7 +940,7 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
   assert.equal(store.getSnapshot().busy, false);
 });
 
-test("Toast：撤销入口 3 秒自动消失，普通提示 5 秒；dispose 清理定时器", (t) => {
+test("Toast：撤销入口与普通提示均 1 秒自动消失；dispose 清理定时器", (t) => {
   const { plugin } = loadClient();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { ctx } = makeCtx();
@@ -770,20 +948,20 @@ test("Toast：撤销入口 3 秒自动消失，普通提示 5 秒；dispose 清�
 
   store.showToast({ kind: "success", text: "已移入回收站", undoId: "item-1" });
   assert.equal(store.getSnapshot().toast.undoId, "item-1");
-  t.mock.timers.tick(2999);
+  t.mock.timers.tick(999);
   assert.equal(store.getSnapshot().toast.undoId, "item-1");
   t.mock.timers.tick(1);
   assert.equal(store.getSnapshot().toast, null);
 
   store.showToast({ kind: "success", text: "已恢复", detail: "无" });
-  t.mock.timers.tick(4999);
+  t.mock.timers.tick(999);
   assert.equal(store.getSnapshot().toast.text, "已恢复");
   t.mock.timers.tick(1);
   assert.equal(store.getSnapshot().toast, null);
 
   store.showToast({ kind: "success", text: "稍后消失", undoId: "item-2" });
   store.dispose();
-  t.mock.timers.tick(3000);
+  t.mock.timers.tick(1000);
   assert.equal(store.getSnapshot().toast.text, "稍后消失");
   t.mock.timers.reset();
 });
@@ -825,7 +1003,7 @@ test("有警告的 Toast 粘滞显示具体 warning，直到用户关闭；普�
   assert.equal(store.getSnapshot().toast, null);
 
   store.showToast({ kind: "success", text: "没有警告", warnings: [], sticky: false });
-  t.mock.timers.tick(5000);
+  t.mock.timers.tick(1000);
   assert.equal(store.getSnapshot().toast, null);
   t.mock.timers.reset();
 });

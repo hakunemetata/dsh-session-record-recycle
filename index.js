@@ -98,53 +98,38 @@ function assertField(value, fieldName) {
   }
 }
 
-function isPackageRemoveStarted(operation) {
-  return operation?.phase === "started"
-    && operation.reason === "remove"
-    && operation.stage === "remove"
-    && operation.target === name;
+async function manageSelf(ctx, service, { action, option }) {
+  const allowed = action === "disable" ? ["keep", "purge"]
+    : action === "uninstall" ? ["restore", "purge"] : [];
+  if (!allowed.includes(option)) {
+    throw new RecycleError("invalid-management-option", "禁用或卸载选项无效", { status: 400 });
+  }
+  const manager = getService(ctx, "pluginManager");
+  const method = action === "disable" ? manager?.setBundleEnabled : manager?.removeBundle;
+  if (typeof method !== "function") {
+    throw new RecycleError("plugin-manager-unavailable", "DSH 插件管理服务不可用", { status: 503 });
+  }
+  return service.managePlugin(option, async () => {
+    const args = action === "disable" ? [name, false] : [name];
+    const result = await method.call(manager, ...args);
+    if (result?.application === "applied" || result?.application === "restart-required") {
+      return { application: result.application };
+    }
+    if (result?.error?.code === "stop-profile") {
+      throw new RecycleError("plugin-management-stop-profile",
+        "DSH 要求先退出当前应用，再卸载插件", { status: 409 });
+    }
+    throw new RecycleError("plugin-management-failed",
+      "DSH 未能完成操作，请到插件管理页查看插件状态", { status: 409 });
+  });
 }
 
 export function apply(ctx, config = {}) {
   const service = new SessionRecycleService(ctx, config);
-  let ignoredUpdateRemovals = 0;
-  let ignoredUpdateTimer = null;
 
   ctx.effect(() => {
     service.startCleanupRetries();
-    return () => service.stopCleanupRetries();
-  });
-
-  // updateBundle 内部也会调用 removeBundle，产生同样的 remove 操作；官方 UI
-  // 会先发 update-state 的 removing/restoring 步骤。只在没有更新上下文时，
-  // 才把 remove 开始视为真正的卸载。这个信号不阻塞插件管理器。
-  ctx.on("plugin-manager/update-state", (progress) => {
-    if (progress?.step !== "removing" && progress?.step !== "restoring") return;
-    ignoredUpdateRemovals += 1;
-    if (ignoredUpdateTimer) clearTimeout(ignoredUpdateTimer);
-    ignoredUpdateTimer = setTimeout(() => {
-      ignoredUpdateRemovals = 0;
-      ignoredUpdateTimer = null;
-    }, 0);
-    ignoredUpdateTimer.unref?.();
-  });
-
-  ctx.on("plugin-manager/operation", (operation) => {
-    if (!isPackageRemoveStarted(operation)) return;
-    if (ignoredUpdateRemovals > 0) {
-      ignoredUpdateRemovals -= 1;
-      return;
-    }
-    // startUninstallWipe 自己记录失败，这里不能让清理异常阻塞插件管理器。
-    void service.startUninstallWipe();
-  });
-
-  ctx.effect(() => () => {
-    if (ignoredUpdateTimer) {
-      clearTimeout(ignoredUpdateTimer);
-      ignoredUpdateTimer = null;
-    }
-    ignoredUpdateRemovals = 0;
+    return () => service.dispose();
   });
 
   ctx.effect(() => ctx.webServer.register({
@@ -191,6 +176,9 @@ export function apply(ctx, config = {}) {
           if (route === "/purge") {
             assertField(body.id, "id");
             return sendJson(res, 200, { ok: true, result: await service.purge(body.id) });
+          }
+          if (route === "/manage") {
+            return sendJson(res, 200, { ok: true, result: await manageSelf(ctx, service, body) });
           }
           return sendJson(res, 404, { ok: false, code: "not-found", error: "接口不存在" });
         }

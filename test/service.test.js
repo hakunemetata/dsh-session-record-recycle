@@ -333,6 +333,20 @@ test("restore 拒绝非法 ID、未知条目与已占用的原路径，并保留
   assert.equal(await exists(path.join(world.dshHome, "session-recycle", "trash", moved.itemId)), true);
 });
 
+test("restore 拒绝已被其他项目会话使用的 ID，不移动整组中的任何成员", async (t) => {
+  const world = await newWorld(t);
+  const { root, sub } = await addPair(world);
+  const preview = await world.service.preview("root");
+  const { itemId } = await world.service.moveToTrash("root", preview.token);
+  const other = await addSession(world, { id: "sub", project: "project-b" });
+
+  await assert.rejects(world.service.restore(itemId), assertRecycleError("restore-session-id-in-use"));
+  assert.equal(await exists(root.logPath), false);
+  assert.equal(await exists(sub.logPath), false);
+  assert.equal(await exists(other.logPath), true);
+  assert.equal((await world.service.state()).totalItems, 1);
+});
+
 test("purge：删回收站目录和投影缓存，只删仅被该组引用的图片对象，共享对象保留", async (t) => {
   const world = await newWorld(t);
   const exclusive = await addImageObject(world, "exclusive-image");
@@ -399,17 +413,42 @@ test("purge：manifest 提交后立即返回，慢的全量引用扫描在后台
   };
 
   const early = await world.service.purge(moved.itemId);
-  assert.equal(early.cleanupPending, true);
-  assert.equal(early.state.totalItems, 0);
-  assert.equal(scanFinished, false);
-  assert.equal(await exists(image.objectPath), true);
-
-  releaseScan();
+  try {
+    assert.equal(early.cleanupPending, true);
+    assert.equal(early.state.totalItems, 0);
+    assert.deepEqual(early.state.cleanup, { status: "running" });
+    assert.deepEqual((await world.service.state()).cleanup, { status: "running" });
+    assert.equal(scanFinished, false);
+    assert.equal(await exists(image.objectPath), true);
+  } finally {
+    releaseScan();
+  }
   const finished = await world.service.waitForPendingCleanup();
   assert.equal(scanFinished, true);
   assert.equal(finished.removedImageCount, 1);
   assert.equal(finished.warnings.length, 0);
   assert.equal(await exists(image.objectPath), false);
+  assert.deepEqual((await world.service.state()).cleanup, { status: "complete" });
+});
+
+test("purge：目录已删除但 manifest 写入失败时报告结果待确认", async (t) => {
+  const world = await newWorld(t);
+  await addPair(world);
+  const preview = await world.service.preview("root");
+  const { itemId } = await world.service.moveToTrash("root", preview.token);
+  const { store } = world.service;
+  const save = store.save.bind(store);
+  store.save = async () => { throw new Error("manifest write failed"); };
+  await assert.rejects(world.service.purge(itemId), assertRecycleError("purge-outcome-unknown"));
+  assert.equal(await exists(path.join(store.trashDir, itemId)), false);
+  assert.equal((await store.load()).items[0].id, itemId);
+  assert.equal((await store.loadJournal()).phase, "ready");
+
+  store.save = save;
+  const state = await world.service.state();
+  assert.equal(state.totalItems, 0);
+  assert.deepEqual(state.cleanup, { status: "complete" });
+  assert.equal(await exists(journalPath(world)), false);
 });
 
 test("purge：扫描不到附件时也能删除，且不会碰无关图片对象", async (t) => {
@@ -746,6 +785,9 @@ test("崩溃恢复：purge 删除目录后 manifest 提交前崩溃，新 servic
   const crashing = crashAfter(world, "purge-after-dir-remove");
   await assert.rejects(crashing.purge(moved.itemId), (error) => error.simulatedCrash === true);
   assert.equal(await exists(journalPath(world)), true);
+  const journal = await crashing.store.loadJournal();
+  assert.equal(journal.version, 2);
+  assert.equal(journal.phase, "ready");
   assert.equal(await exists(image.objectPath), true);
 
   const state = await world.newService().state();
@@ -917,6 +959,9 @@ test("清理重试：后台警告写入持久队列，未到期不执行，到�
   assert.equal(entry.attempts, 1);
   assert.deepEqual(entry.lastWarnings, first.warnings);
   assert.equal(Date.parse(entry.nextRetryAt) > Date.now(), true);
+  assert.deepEqual((await world.newService().state()).cleanup, {
+    status: "retry-pending", pendingCount: 1, nextRetryAt: entry.nextRetryAt,
+  });
   assert.equal(await exists(journalPath(world)), false);
   assert.equal(await exists(image.objectPath), true);
 
@@ -938,6 +983,7 @@ test("清理重试：后台警告写入持久队列，未到期不执行，到�
   assert.equal(await exists(image.objectPath), false);
   assert.equal(world.service.lastPurgeCleanup.removedImageCount, 1);
   assert.deepEqual(world.service.lastPurgeCleanup.warnings, []);
+  assert.deepEqual((await world.service.state()).cleanup, { status: "complete" });
 });
 
 test("清理重试：后台清理抛异常也写入队列并清掉 journal，后续重试可成功", async (t) => {
@@ -1010,9 +1056,9 @@ test("自动重试：startCleanupRetries 启动时立即处理到期队列，sto
   assert.equal(fresh.cleanupRetryTimer, null);
 });
 
-test("卸载清空：按原 purge 逻辑清空所有条目，卸载后 ctx 服务消失仍用已捕获的投影缓存", async (t) => {
+test("卸载默认保留：不再暴露 startUninstallWipe，卸载事件不会清空回收站", async (t) => {
   const world = await newWorld(t);
-  const image = await addImageObject(world, "uninstall-wipe-image");
+  const image = await addImageObject(world, "uninstall-must-preserve-image");
   const root = await addSession(world, {
     id: "root",
     lines: [imageReference(image.hash)],
@@ -1024,21 +1070,12 @@ test("卸载清空：按原 purge 逻辑清空所有条目，卸载后 ctx 服�
   }
   assert.equal((await world.service.state()).totalItems, 2);
 
-  let purgeCalls = 0;
-  const purge = world.service.purge.bind(world.service);
-  world.service.purge = async (id) => {
-    purgeCalls += 1;
-    return purge(id);
-  };
-  const wipe = world.service.startUninstallWipe();
-  assert.equal(world.service.startUninstallWipe(), wipe);
-  // 模拟卸载后插件上下文销毁：之后不能再从 ctx 取 sessionProjectionCache。
-  world.ctx.sessionProjectionCache = undefined;
-  await wipe;
-
-  assert.equal(purgeCalls, 2);
-  assert.equal((await world.service.state()).totalItems, 0);
+  assert.equal(typeof world.service.startUninstallWipe, "undefined");
+  assert.equal((await world.service.state()).totalItems, 2);
   assert.equal(await exists(root.dir), false);
   assert.equal(await exists(second.dir), false);
-  assert.equal(await exists(image.objectPath), false);
+  for (const item of world.service.manifest.items) {
+    assert.equal(await exists(path.join(world.service.store.trashDir, item.id)), true);
+  }
+  assert.equal(await exists(image.objectPath), true);
 });

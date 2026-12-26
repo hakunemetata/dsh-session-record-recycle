@@ -49,6 +49,23 @@ test("ManifestStore：不存在时返回空版本 1 清单", async (t) => {
   assert.deepEqual(await store.load(), { version: 1, items: [] });
 });
 
+test("ManifestStore：接受旧版及新版 purge journal，保留无法识别的版本或阶段", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  await store.ensureDirs();
+  const journal = { version: 1, kind: "purge", item: exampleItem(), root: path.resolve("sessions"), candidates: [] };
+  for (const fields of [{}, { phase: "preparing" }, { phase: "ready" }, { version: 2, phase: "ready" }]) {
+    const entry = { ...journal, ...fields };
+    await store.saveJournal(entry);
+    assert.deepEqual(await store.loadJournal(), entry);
+  }
+  for (const fields of [{ phase: null }, { phase: "unknown" }, { version: 2 }, { version: 3, phase: "ready" }]) {
+    const text = JSON.stringify({ ...journal, ...fields });
+    await fsp.writeFile(store.journalPath, text);
+    await assert.rejects(store.loadJournal(), assertRecycleError("invalid-journal"));
+    assert.equal(await fsp.readFile(store.journalPath, "utf8"), text);
+  }
+});
+
 test("ManifestStore：保存、读取、ensureDirs 往返一致", async (t) => {
   const store = new ManifestStore(await tempDataDir(t));
   const manifest = { version: 1, items: [exampleItem()], sessionRoot: "/tmp/sessions" };
