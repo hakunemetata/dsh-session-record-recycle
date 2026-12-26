@@ -40,8 +40,11 @@ API 前缀：`/dsh-session-record-recycle/api`，全部路由 `auth: "required"`
 | POST | `/move` | 校验预览令牌，将整组移入回收站 |
 | POST | `/restore` | 将回收站条目整组恢复 |
 | POST | `/purge` | 永久删除一个回收站条目 |
+| POST | `/manage` | 检查处理结果，并请求 DSH 禁用或卸载会话回收站插件 |
 
 POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字段做了类型、长度、ID 模式校验。
+
+`state` 响应和写操作返回的回收站快照包含 `cleanup.status`。值为 `idle`（暂无清理记录）、`running`（清理中）、`retry-pending`（清理失败待重试，含 `pendingCount` 和 `nextRetryAt`）、`complete`（已清理且无待重试项）或 `unavailable`（暂时无法确认清理状态）。重试队列跨重载保留，完成提示只在处理过清理的插件实例中显示。回收站面板打开时会刷新进行中的清理状态。
 
 预览令牌由成员会话的不可变元数据、修订/大小等信息做确定性摘要得出。确认时重算；若 pending 会话组在用户查看确认框期间发生变化（例如新增 subagent 或发生写入），将拒绝并让用户重新检查。令牌不是授权凭据，真正的准入仍依赖 owner 鉴权。
 
@@ -75,24 +78,30 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 ### 恢复
 
-按 manifest 中的相对路径把整组目录移回当前会话根目录。预检和每次 rename 前都检查目标，若项目父目录为符号链接或目标已被占用则拒绝恢复。rename 前写入 `restore` journal，全部目录返回并持久化 manifest 即提交。随后恢复 workspace 成员关系、归档和置顶状态，并清掉已经移空的回收站条目目录。状态恢复失败或空目录清理失败作为 warning 返回。崩溃时未提交的 restore 会按 journal 放回回收站，已提交的会补做 workspace 恢复。
+按 manifest 中的相对路径把整组目录移回当前会话根目录。预检和每次 rename 前都检查目标，若项目父目录为符号链接或目标已被占用则拒绝恢复。rename 前写入 `restore` journal。确认每个成员都已移回原处后，持久化 manifest 即提交。随后恢复 workspace 成员关系、归档和置顶状态，仅移除已空的回收站条目目录。状态恢复失败或空目录清理失败作为 warning 返回。崩溃时未提交的 restore 会按 journal 放回回收站，已提交的会核对成员位置并补做 workspace 恢复。如果此时缺少 manifest，或成员位置与清单不符，插件会中止收尾并保留会话目录和 journal。
 
 ### 彻底删除
 
 1. 扫描回收站条目目录中的图片引用（`attachmentId` 结构字段），得到候选哈希。
-2. 先为投影缓存建立按会话与生命周期匹配的删除 tombstone；成功后写入 `phase: "ready"` 的 `purge` journal（含候选哈希和成员生命周期信息）。tombstone 建立失败时拒绝，不写 journal、不执行任何删除。若 journal 写入抛错，会读回磁盘确认它是否已保存；确认未落盘才回滚 tombstone 并清理日志，已经落盘则继续提交。
+2. 先为投影缓存建立按会话与生命周期匹配的删除 tombstone，再写入版本 2、`phase: "ready"` 的 `purge` journal，其中记录候选哈希和成员生命周期信息。tombstone 建立失败时拒绝，不写 journal、不执行任何删除。若 journal 写入抛错，会读回磁盘确认它是否已保存；确认未落盘才回滚 tombstone 并清理日志，已经落盘则继续提交。
 3. 删除回收站条目目录，持久化移除 manifest 条目（提交）。`/purge` 此时立即返回 `cleanupPending: true` 的早结果：`state` 已是提交后的快照，`removedImageCount` 为 0，`skippedImageCount` 为候选数，`warnings` 为空。`state()` 在 `cleanupPending` 时直接返回内存快照，不排队等后台扫描。
-4. 同一串行队列的后台任务清理缓存行及 `<DSH_HOME>/storages/session_projcache/sessions/<sessionId>.json`，保留同 ID 下已属于其他生命周期的缓存。每次清理（含崩溃恢复和重试）都重新解析会话根目录，全量扫描当前会话目录、其他回收站条目目录以及 `<DSH_HOME>/storages/**/*.json` 的引用。只删除无引用且对象文件哈希与路径哈希一致的 `<DSH_HOME>/attachments/v1/objects/<2位>/<64位>` 图片对象。扫描失败时保留图片。
+4. 同一串行队列的后台任务清理缓存行及 `<DSH_HOME>/storages/session_projcache/sessions/<sessionId>.json`，保留同 ID 下已属于其他生命周期的缓存。连续批量彻底删除时，各会话组仍逐组写入日志并提交，已提交条目的候选附件会先停靠到 `cleanup-backlog.json` 并合并为一次全量引用扫描与一次独占图片删除；批量到期重试同样合并为一次扫描。每次清理（含崩溃恢复和重试）都重新解析会话根目录，以流式读取与异步 zstd 解压扫描当前会话目录、其他回收站条目目录以及 `<DSH_HOME>/storages/**/*.json` 的引用。只删除无引用且对象文件哈希与路径哈希一致的 `<DSH_HOME>/attachments/v1/objects/<2位>/<64位>` 图片对象。扫描失败时保留图片。投影缓存删除 tombstone 仅在删除完成、无在途 `cache.write`、会话已不在 `dirty` 集合且保守宽限期（默认 10 分钟）满后才按需懒回收，避免迟到写入把已删缓存重新生成。
 5. 后台收尾成功时清 journal。若返回 warning（例如扫描/解压/解析失败），保守保留候选图片，把条目（item 快照、候选哈希、attempts、nextRetryAt、lastWarnings）写入 `cleanup-backlog.json`，再清 journal。后台抛出意外异常时同样写队列并清 journal；若连队列也写不进去，则保留 journal 并在下次加载时由 `_recoverPurgeJournal` 重试。
-6. 自动重试由 `startCleanupRetries()` 驱动：插件 `ctx.effect` 在加载时启动，立即检查一次，之后每 60 秒检查；只处理已到 `nextRetryAt` 的条目（首次失败 +30 秒，后续按 2 倍退避，封顶 6 小时，attempts 封顶 999）。重试只重复幂等的投影缓存/图片清理，不会再动会话日志或 manifest；成功则从队列移除，失败则递增 attempts 并重排下次时间。没有手动清理入口，用户界面不展示这些后台告警，仅 `console.warn` 留诊断信息。
+6. 自动重试由 `startCleanupRetries()` 驱动：插件 `ctx.effect` 在加载时启动，立即检查一次，之后每 60 秒检查；只处理已到 `nextRetryAt` 的条目（首次失败 +30 秒，后续按 2 倍退避，封顶 6 小时，attempts 封顶 999）。重试只重复幂等的投影缓存/图片清理，不会再动会话日志或 manifest；成功则从队列移除，失败则递增 attempts 并重排下次时间。回收站显示待重试数量，详细告警保存在 Host 日志。
 7. 最终计数与 warning 通过 `waitForPendingCleanup()`（测试用途）或服务实例的 `lastPurgeCleanup` 读取。后台收尾期间后续 mutation 会排队等待，但 `state()` 仍可立即返回已提交快照。
-8. 崩溃后下一次初始化若看到 purge journal：`phase !== "ready"` 的非就绪日志只清日志，不删除任何内容；`phase === "ready"` 才需要先恢复投影缓存 tombstone，恢复失败就拒绝继续，成功后继续完成目录删除、manifest 提交、投影缓存清理与仅独占图片清理。若此刻产生 warning，同样转入 cleanup backlog 等待自动重试。
+8. 崩溃后，`ready` 日志先重建投影缓存 tombstone，成功后继续完成删除和清理。若日志来自已发布旧版（版本 1 且无 `phase`），清单可读且该条目的回收站目录已不存在时才补做清单提交和清理。目录仍存在、清单缺失或日志无法识别时，保留日志并报告错误。历史开发版本的 `preparing` 日志只清日志，不删除数据。收尾产生 warning 时，同样写入 cleanup backlog。
+
+旧版插件无法读取版本 2 的永久删除日志。需要降级时，先在新版完成待处理事务。
 
 **早返回不等于图片清理成功**：`purge` 的 HTTP 早结果不包含后台最终计数/警告；用户已在确认框同意永久删除，manifest 提交和目录删除才是不可逆提交点。若后台引用扫描失败，会保守保留图片并记录 warning，不会误删共享对象。
 
-### 卸载：默认保留
+如果操作可能已经写入就绪日志，接口返回 `purge-outcome-unknown` 表示暂时无法确认删除结果。客户端会暂停同一批次并提示刷新回收站，Host 按事务日志确认实际状态。
 
-- 插件不再监听 `plugin-manager` 事件，也没有 `startUninstallWipe` 入口。卸载、禁用、更新或重载插件都不会自动清空或恢复回收站，也不会触发 `purge`。
+### 禁用与卸载
+
+- 通过 DSH 的 `plugins.detail.actions` 扩展点在本插件详情页提供两个向导入口。禁用可保留或永久删除回收站数据，卸载可恢复或永久删除回收站数据。永久删除需要二次确认。
+- 向导逐项复用已有的恢复、永久删除接口，再通过仅允许 owner 调用的 `/manage` 操作本插件。恢复或永久删除后，Host 会核对回收站确实为空，选择永久删除还需等后台清理结束。恢复出现跨项目 ID 冲突时拒绝整组恢复。插件管理调用期间，服务会拒绝新的回收站写操作。
+- 直接通过 DSH 原生按钮、CLI、更新或重载操作插件时，回收站数据会保留。插件不监听生命周期事件来清空或恢复回收站。
 - 回收站数据仍保存在 `<DSH_HOME>/session-recycle/` 中；在同一 profile 重新安装并启用后，manifest 中的条目仍可继续恢复或彻底删除。
 - 如果要在卸载前永久删除，请在回收站面板里主动「彻底删除」或「清空回收站」，并等待后台清理完成。直接删除 `DSH_HOME` 会连同其他 DSH 数据一起移除。
 - 用户升级可以直接走插件详情页的「版本 → 更新」入口；卸载不再触发清理，因此不再需要先恢复会话再卸载。
@@ -120,7 +129,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 
 - 支持 DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`（7 个兼容矩阵版本均已通过本地 `npm run test:compat`）；仅处理 JSONL session format version 4 且 `formatStatus === "current"` 的会话。拒绝非 JSONL location、非绝对路径、损坏的压缩日志与非当前格式。
 - DSH 当前没有公开的"删除会话"API；插件使用 Host 服务、文件布局与受控的 runtime 内部状态。因此检测到不支持的存储布局时就明确阻止，而不是尝试猜结构。
-- 操作在服务实例内串行排队；两次相同确认只有第一次成功。没有跨 Host 进程锁，不承诺并发多实例同时操作同一 profile 的正确性。
+- 同一 Host 进程中，指向同一回收站数据目录的插件实例共用任务队列。旧实例开始卸载后拒绝新请求，已排队的事务和后台清理结束后，新实例才读取清单和 journal。两次相同确认只有第一次成功。插件没有跨 Host 进程锁。
 - 活动检查与 live session 释放之间、附件最终引用扫描与 unlink 之间仍存在理论上的 TOCTOU 窗口：DSH 没有公开的全局删除锁/原子 GC。插件在 flush 前后重新检查，并保守拒绝或保留图片；如另一进程/新轮次恰好在写入窗口内出现，不能提供数据库事务级的保证。
 - 会话搜索的 SQLite 索引是可丢弃派生数据库；本插件不直接编辑它。DSH 的对账会在它的下一次 reconcile 时根据已有的持久化列表删除已消失会话的索引行。
 
@@ -130,7 +139,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - 不注册任何 tool 或允许模型触发的操作。
 - 请求体有大小上限，所有外部输入做型别/长度校验。
 - 所有 sessionId 只用于匹配，不直接拼接到任何 shell 命令。
-- 文件操作前 lstat/realpath 防护，拒绝 symlink；回收站清单的路径在读取时重新验证，防篡改。
+- 文件操作前以当前 `DSH_HOME` 的实际目录为边界，对回收站（`session-recycle/trash/<itemId>`）、投影缓存（`storages/session_projcache/sessions/<sessionId>.json`）和附件对象（`attachments/v1/objects/<2位>/<64位>`）的每一级父目录及末级目标做 `lstat`/`realpath` 校验，覆盖正常删除、崩溃恢复与后台重试三条路径；拒绝任何符号链接与越界路径，同时兼容 macOS 常见路径别名（如 `/var` → `/private/var` 或 `DSH_HOME` 本身经符号链接指向实际数据目录）。回收站清单的路径在读取时重新验证，防篡改。
 
 ## 测试
 
@@ -145,7 +154,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末页回退、焦点与滚动容器样式）、多选状态/批量恢复/批量彻底删除及成功后保持面板。
 - `test/review-regressions.test.js` 覆盖 journal 故障、会话根目录搬迁、工作区状态、活动复查、投影缓存生命周期与兼容矩阵一致性。
 
-当前基线：130 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线为 164 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
 
 ### 多版本真实 DSH smoke
 

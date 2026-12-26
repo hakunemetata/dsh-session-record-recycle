@@ -1,9 +1,30 @@
 # Changelog
 
-## [Unreleased]
+## [2.1.0] - 2026-12-26
+
+### Added
+
+- Add disable and uninstall actions to the plugin detail page. Disable offers
+  keeping or permanently deleting recycle-bin data. Uninstall offers restoring
+  or permanently deleting it. The actions wait for session handling and any
+  requested cleanup before changing the plugin.
 
 ### Changed
 
+- Shorten auto-dismiss duration for both undo and standard toasts to 1 second
+  (warning toasts remain sticky until dismissed).
+- Coalesce attachment reference rescans across consecutive batch permanent
+  deletions and multi-entry backlog retries so retained sessions are scanned
+  once per batch instead of once per deleted group, while still committing
+  each group durably one by one.
+- Stream session logs and storage JSON files and decompress `.jsonl.zstd`
+  asynchronously (supporting multi-frame zstd and header-only reads) to cut
+  peak RSS and avoid blocking the DSH Host event loop on large logs.
+- Lazily reclaim projection-cache deletion tombstones only after `remove()`
+  completes, no tracked `cache.write()` is in flight, the session is no longer
+  in `cache.dirty`, and a conservative grace window has elapsed.
+- Show pending, completed, and retrying background cleanup in the recycle bin
+  after permanent deletion. Pause batch deletion when the last result is unknown.
 - Uninstalling, disabling, updating, or reloading the plugin no longer clears
   the recycle bin. The recycle bin is preserved for the same profile and can be
   recovered after reinstalling. Users explicitly empty or permanently delete
@@ -11,10 +32,30 @@
 
 ### Fixed
 
+- Portal dialogs and toasts to `document.body` via `react-dom` (with inline
+  fallback) and set `-webkit-app-region: no-drag` so modals escape DSH's
+  `shell.overlay` (`z-index: 20`) stacking context and are no longer overlapped
+  by page sticky headers or top banners.
+- Validate parent directory chains below the resolved `DSH_HOME` boundary
+  against symlinks and non-directories across recycle-bin, projection-cache,
+  and attachment deletion paths (covering normal deletion, crash recovery,
+  and background cleanup retries), while accepting legitimate OS path aliases.
+- Normalize session-root aliases when checking for session ID collisions
+  during restore.
+- Update `SECURITY.md` supported version line from `1.x` to `2.x`.
+- Refuse to restore a group if one of its session IDs is already used by
+  a live session or by a session in another project.
+- Serialize operations across plugin reloads in the same DSH Host so the new
+  instance waits for active transactions and cleanup before reading the journal.
+- Preserve session directories and the restore journal when the manifest is
+  missing or member locations disagree with a committed restore. Remove only
+  empty recycle-bin directories after a restore.
 - Establish projection-cache deletion guards before writing the purge journal,
-  and mark the journal `phase: "ready"` only after the guards exist. Recovery
-  of a non-ready journal only clears the log; recovery of a ready journal
-  rebuilds the guards and refuses to delete when they are unavailable.
+  and write a version 2 journal with `phase: "ready"` after the guards exist.
+  Recovery rebuilds the guards and refuses to delete when they are unavailable.
+- Recover purge journals written by earlier releases when the session directory
+  is already gone. Keep any remaining session data and journal when deletion
+  progress cannot be determined.
 - Re-read the manifest after a save failure during move/restore. If the new
   manifest was already written, do not roll back the directories; keep the
   journal so the next load can finish the committed operation.

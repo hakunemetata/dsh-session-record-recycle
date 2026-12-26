@@ -1,7 +1,8 @@
 # Privacy
 
-This plugin runs locally inside the DSH Host. It does not make network
-requests, send telemetry, or use a model account.
+This plugin handles session data locally inside the DSH Host. It sends no
+telemetry and uses no model account. Its disable and uninstall actions call
+DSH's plugin manager with the plugin package name and the requested operation.
 
 It reads DSH session metadata, session directories, workspace membership,
 projection-cache paths, and attachment references only to implement the
@@ -16,10 +17,9 @@ recycle-bin actions the user asked for. Its own state is stored under
   later.
 
 Recycled data stays in the bin until you restore it or permanently delete it.
-Uninstalling, disabling, updating, or reloading the plugin does not
-automatically purge the bin. After uninstalling, the records under
-`<DSH_HOME>/session-recycle/` remain for the same profile and can be recovered
-after reinstalling the plugin. To erase them, permanently delete the sessions
-or empty the bin in the UI and let cleanup finish; a failed purge can leave
-data on disk. Removing `DSH_HOME`, uninstalling DSH, or moving the data
-directory has the same data-retention consequences as the rest of DSH.
+The plugin detail page offers explicit choices before disabling or uninstalling.
+Using the host's standard disable, uninstall, update, or reload actions keeps
+the bin on disk. You can recover retained sessions after reinstalling the plugin.
+A failed purge can leave data on disk. Removing `DSH_HOME`, uninstalling DSH,
+or moving the data directory has the same data-retention consequences as the
+rest of DSH.

@@ -23,7 +23,7 @@ or private files in a report.
 
 ## Supported versions
 
-Security fixes are provided for the latest released 1.x version. The current
+Security fixes are provided for the latest released 2.x version. The current
 compatibility target is DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`
 (the seven-version compatibility matrix is verified in README) and the
 JSONL v4 session format. Other DSH versions and storage backends fail closed.
@@ -38,8 +38,9 @@ rather than guessed.
 The plugin does not modify workspace files. Its permanent delete step removes
 the session directories in the recycle bin, projection-cache files, and only
 those DSH-managed image objects that are no longer referenced anywhere after a
-full reference scan. Original images, ordinary file attachments, shared image
-objects, forks, side/rewind sessions, and unrelated orphan files are outside
-its deletion scope.
+full reference scan. Every deletion path validates its parent directory chain
+below the resolved `DSH_HOME` boundary and rejects symlinks. Original images,
+ordinary file attachments, shared image objects, forks, side/rewind sessions,
+and unrelated orphan files are outside its deletion scope.
 
 The plugin has no network client, telemetry, or model-callable deletion tool.

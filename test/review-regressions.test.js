@@ -3,7 +3,11 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { SUPPORTED_DSH_VERSIONS } from "../scripts/dsh-compat-smoke.mjs";
-import { beginProjectionCacheDeletion, lifecycleFromHeader } from "../lib/projection-cache.js";
+import {
+  beginProjectionCacheDeletion,
+  lifecycleFromHeader,
+  pruneProjectionCacheGuards,
+} from "../lib/projection-cache.js";
 import { SessionRecycleService } from "../lib/service.js";
 import { addImageObject, addSession, assertRecycleError, createWorld, exists, imageReference } from "./helpers.js";
 
@@ -34,6 +38,64 @@ function crashAfter(world, stepName) {
 function journalPath(world) {
   return path.join(world.dshHome, "session-recycle", "journal.json");
 }
+
+test("restore：清单丢失时保留未恢复的成员和 journal", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const child = await addSession(world, {
+    id: "child", parentSession: "root", origin: "subagent",
+    lines: [{ type: "message", content: "child" }],
+  });
+  const moved = await moveOne(world);
+  const crashing = crashAfter(world, "restore-after-rename");
+  await assert.rejects(crashing.restore(moved.itemId), (error) => error.simulatedCrash === true);
+  const { store } = crashing;
+  const heldLog = path.join(store.trashDir, moved.itemId, "project-a", "child", "session.v4.jsonl");
+  const manifestBackup = store.manifestPath + ".backup";
+  await fsp.rename(store.manifestPath, manifestBackup);
+
+  const fresh = world.newService();
+  const result = await fresh.state().catch((error) => error);
+  assert.equal(await fsp.readFile(heldLog, "utf8"), child.text);
+  assert.equal(await exists(child.logPath), false);
+  assert.equal(await exists(journalPath(world)), true);
+  assertRecycleError("journal-recovery-ambiguous")(result);
+
+  await fsp.rename(manifestBackup, store.manifestPath);
+  assert.equal((await fresh.state()).totalItems, 1);
+  await fresh.restore(moved.itemId);
+  assert.equal(await fsp.readFile(child.logPath, "utf8"), child.text);
+});
+
+test("restore：清单已提交但仍有成员留在回收站时停止恢复收尾", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const moved = await moveOne(world);
+  const crashing = crashAfter(world, "restore-after-commit");
+  await assert.rejects(crashing.restore(moved.itemId), (error) => error.simulatedCrash === true);
+  const liveDir = path.join(world.sessionRoot, "project-a", "root");
+  const heldDir = path.join(crashing.store.trashDir, moved.itemId, "project-a", "root");
+  await fsp.rename(liveDir, heldDir);
+
+  const result = await world.newService().state().catch((error) => error);
+  assert.equal(await exists(path.join(heldDir, "session.v4.jsonl")), true);
+  assert.equal(await exists(journalPath(world)), true);
+  assertRecycleError("journal-recovery-ambiguous")(result);
+});
+
+test("restore：只移除空目录，保留收尾时发现的额外文件", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const moved = await moveOne(world);
+  const itemDir = path.join(world.service.store.trashDir, moved.itemId);
+  const extra = path.join(itemDir, "project-a", "retained.jsonl");
+  await fsp.writeFile(extra, "retained");
+  const restored = await world.service.restore(moved.itemId);
+
+  assert.deepEqual(restored.restored, ["root"]);
+  assert.equal(await fsp.readFile(extra, "utf8"), "retained");
+  assert.equal(restored.warnings.some((warning) => warning.startsWith("trash-cleanup-failed:")), true);
+});
 
 test("purge：journal 写入失败后，state() 不会在内存里继续完成删除", async (t) => {
   const world = await createWorld();
@@ -324,6 +386,62 @@ function purgeJournal(world, moved, phase) {
   };
 }
 
+for (const manifestCommitted of [false, true]) {
+  test(`旧版 purge journal：会话目录已删除，manifest ${manifestCommitted ? "已提交" : "尚未提交"}时收尾`, async (t) => {
+    const world = await createWorld();
+    t.after(() => world.cleanup());
+    const exclusive = await addImageObject(world, "legacy-exclusive");
+    const shared = await addImageObject(world, "legacy-shared");
+    await addSession(world, { id: "retained", lines: [imageReference(shared.hash)] });
+    const moved = await moveOne(world, { lines: [imageReference(exclusive.hash), imageReference(shared.hash)] });
+    const { store } = world.service;
+    const journal = { ...purgeJournal(world, moved), candidates: [exclusive.hash, shared.hash] };
+    await store.saveJournal(journal);
+    await fsp.rm(path.join(store.trashDir, moved.itemId), { recursive: true });
+    if (manifestCommitted) {
+      await store.save({ ...world.service.manifest, items: [] });
+    }
+
+    const state = await world.newService().state();
+    assert.equal(state.totalItems, 0);
+    assert.equal(await exists(store.journalPath), false);
+    assert.equal(await exists(exclusive.objectPath), false);
+    assert.equal(await exists(shared.objectPath), true);
+  });
+}
+
+test("旧版 purge journal：条目目录仍存在时保留数据与日志", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const moved = await moveOne(world);
+  const { store } = world.service;
+  await store.saveJournal(purgeJournal(world, moved));
+  const before = await fsp.readFile(store.journalPath);
+  const itemDir = path.join(store.trashDir, moved.itemId);
+  const log = path.join(itemDir, "project-a", "root", "session.v4.jsonl");
+  const original = await fsp.readFile(log);
+
+  await assert.rejects(world.newService().state(), assertRecycleError("journal-recovery-ambiguous"));
+  assert.deepEqual(await fsp.readFile(log), original);
+  assert.deepEqual(await fsp.readFile(store.journalPath), before);
+  assert.equal((await store.load()).items[0].id, moved.itemId);
+});
+
+test("旧版 purge journal：缺少 manifest 时不能继续清理附件", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const image = await addImageObject(world, "legacy-missing-manifest");
+  const moved = await moveOne(world, { lines: [imageReference(image.hash)] });
+  const { store } = world.service;
+  await store.saveJournal({ ...purgeJournal(world, moved), candidates: [image.hash] });
+  await fsp.rm(path.join(store.trashDir, moved.itemId), { recursive: true });
+  await fsp.rename(store.manifestPath, store.manifestPath + ".backup");
+
+  await assert.rejects(world.newService().state(), assertRecycleError("journal-recovery-ambiguous"));
+  assert.equal(await exists(image.objectPath), true);
+  assert.equal(await exists(store.journalPath), true);
+});
+
 test("purge 恢复：只有 preparing 的 journal 时只会清日志，不会删除会话", async (t) => {
   const world = await createWorld();
   t.after(() => world.cleanup());
@@ -394,3 +512,344 @@ for (const operation of ["move", "restore"]) {
     assert.equal(await exists(rootDir), operation === "restore");
   });
 }
+
+test("路径边界（正常 purge）：回收站父目录被替换为符号链接时拒绝删除，外部文件原样保留", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const moved = await moveOne(world);
+  const trashDir = world.service.store.trashDir;
+  const outsideTrash = path.join(world.tempRoot, "outside-trash");
+  await fsp.rename(trashDir, outsideTrash);
+  await fsp.symlink(outsideTrash, trashDir, "dir");
+
+  await assert.rejects(world.service.purge(moved.itemId), assertRecycleError("unsafe-session-path"));
+  assert.equal(await exists(path.join(outsideTrash, moved.itemId, "project-a", "root", "session.v4.jsonl")), true);
+  assert.equal(await exists(journalPath(world)), false);
+  assert.equal((await world.service.store.load()).items.length, 1);
+});
+
+test("路径边界（正常 purge）：投影缓存与附件父目录被替换为符号链接时保留外部文件并进入重试队列", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const image = await addImageObject(world, "boundary-normal-purge");
+  const moved = await moveOne(world, { lines: [imageReference(image.hash)] });
+
+  const outsideCache = path.join(world.tempRoot, "outside-projcache");
+  await fsp.mkdir(path.join(outsideCache, "sessions"), { recursive: true });
+  const outsideCacheFile = path.join(outsideCache, "sessions", "root.json");
+  await fsp.writeFile(outsideCacheFile, JSON.stringify({ identity: world.snapshotFor("root").header }));
+  const storagesDir = path.join(world.dshHome, "storages");
+  await fsp.mkdir(storagesDir, { recursive: true });
+  await fsp.symlink(outsideCache, path.join(storagesDir, "session_projcache"), "dir");
+
+  const attachmentsDir = path.join(world.dshHome, "attachments");
+  const outsideAttachments = path.join(world.tempRoot, "outside-attachments");
+  await fsp.rename(attachmentsDir, outsideAttachments);
+  await fsp.symlink(outsideAttachments, attachmentsDir, "dir");
+  const outsideImage = path.join(outsideAttachments, "v1", "objects", image.hash.slice(0, 2), image.hash);
+
+  await world.service.purge(moved.itemId);
+  const cleanup = await world.service.waitForPendingCleanup();
+  assert.ok(cleanup.warnings.length > 0);
+  assert.equal(await exists(outsideCacheFile), true);
+  assert.equal(await exists(outsideImage), true);
+  const backlog = await world.service.store.loadCleanupBacklog();
+  assert.equal(backlog.entries.length, 1);
+  assert.equal(backlog.entries[0].item.id, moved.itemId);
+});
+
+test("路径边界（崩溃恢复）：purge 恢复时遇到符号链接父目录不删外部文件", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const image = await addImageObject(world, "boundary-crash-recovery");
+  const moved = await moveOne(world, { lines: [imageReference(image.hash)] });
+  const item = structuredClone(world.service.manifest.items[0]);
+  await world.service.store.saveJournal({
+    version: 2,
+    kind: "purge",
+    phase: "ready",
+    root: world.sessionRoot,
+    item,
+    candidates: [image.hash],
+  });
+
+  // 1) trash 父目录被换成外部链接 -> 恢复中止，外部目录和 journal 保留
+  const trashDir = world.service.store.trashDir;
+  const outsideTrash = path.join(world.tempRoot, "outside-crash-trash");
+  await fsp.rename(trashDir, outsideTrash);
+  await fsp.symlink(outsideTrash, trashDir, "dir");
+
+  await assert.rejects(world.newService().state(), assertRecycleError("unsafe-session-path"));
+  assert.equal(await exists(path.join(outsideTrash, moved.itemId, "project-a", "root", "session.v4.jsonl")), true);
+  assert.equal(await exists(journalPath(world)), true);
+
+  // 恢复 trash 为真实目录，但把 attachments/v1/objects 换成外部链接
+  await fsp.rm(trashDir);
+  await fsp.rename(outsideTrash, trashDir);
+  const objectsDir = path.join(world.dshHome, "attachments", "v1", "objects");
+  const outsideObjects = path.join(world.tempRoot, "outside-crash-objects");
+  await fsp.rename(objectsDir, outsideObjects);
+  await fsp.symlink(outsideObjects, objectsDir, "dir");
+  const outsideImage = path.join(outsideObjects, image.hash.slice(0, 2), image.hash);
+
+  const recovered = world.newService();
+  const state = await recovered.state();
+  assert.equal(state.totalItems, 0);
+  assert.equal(await exists(outsideImage), true);
+  assert.equal(await exists(journalPath(world)), false);
+  assert.ok(recovered.lastPurgeCleanup.warnings.some((w) => w.startsWith("attachment-delete-failed:")));
+  assert.equal((await recovered.store.loadCleanupBacklog()).entries.length, 1);
+});
+
+test("路径边界（后台重试）：重试期间父目录仍为符号链接则保留外部文件和重试队列，恢复真目录后重试成功", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const image = await addImageObject(world, "boundary-retry-image");
+  const moved = await moveOne(world, { lines: [imageReference(image.hash)] });
+
+  const attachmentsDir = path.join(world.dshHome, "attachments");
+  const outsideAttachments = path.join(world.tempRoot, "outside-retry-attachments");
+  await fsp.rename(attachmentsDir, outsideAttachments);
+  await fsp.symlink(outsideAttachments, attachmentsDir, "dir");
+  const outsideImage = path.join(outsideAttachments, "v1", "objects", image.hash.slice(0, 2), image.hash);
+
+  await world.service.purge(moved.itemId);
+  await world.service.waitForPendingCleanup();
+  assert.equal(await exists(outsideImage), true);
+  const firstBacklog = await world.service.store.loadCleanupBacklog();
+  assert.equal(firstBacklog.entries.length, 1);
+  assert.equal(firstBacklog.entries[0].attempts, 1);
+
+  // 到期重试：父目录仍是符号链接，外部图片必须保留且 attempts 增加
+  const retryTime = Date.parse(firstBacklog.entries[0].nextRetryAt) + 1000;
+  await world.service.retryCleanupBacklog(retryTime);
+  assert.equal(await exists(outsideImage), true);
+  const secondBacklog = await world.service.store.loadCleanupBacklog();
+  assert.equal(secondBacklog.entries.length, 1);
+  assert.equal(secondBacklog.entries[0].attempts, 2);
+
+  // 恢复真实目录后再次到期重试：应成功删除并清空队列
+  await fsp.rm(attachmentsDir);
+  await fsp.rename(outsideAttachments, attachmentsDir);
+  const nextRetryTime = Date.parse(secondBacklog.entries[0].nextRetryAt) + 1000;
+  await world.service.retryCleanupBacklog(nextRetryTime);
+  assert.equal(await exists(image.objectPath), false);
+  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+});
+
+test("路径边界：DSH_HOME 本身经由符号链接别名访问（如 macOS /var 别名）时可正常 move/restore/purge", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const aliasHome = path.join(world.tempRoot, "dsh-alias");
+  await fsp.symlink(world.dshHome, aliasHome, "dir");
+
+  const image = await addImageObject(world, "alias-home-image");
+  await addSession(world, { id: "alias-root", lines: [imageReference(image.hash)] });
+  const cacheDir = path.join(world.dshHome, "storages", "session_projcache", "sessions");
+  await fsp.mkdir(cacheDir, { recursive: true });
+  const cacheFile = path.join(cacheDir, "alias-root.json");
+  await fsp.writeFile(cacheFile, JSON.stringify({
+    identity: lifecycleFromHeader(world.snapshotFor("alias-root").header),
+  }));
+
+  const aliasService = new SessionRecycleService(world.ctx, {
+    ...world.serviceOptions,
+    dshHome: aliasHome,
+    sessionRoot: path.join(aliasHome, "sessions"),
+  });
+  const preview = await aliasService.preview("alias-root", { sessionLabel: "alias-root" });
+  assert.equal(preview.canDelete, true);
+  const moved = await aliasService.moveToTrash("alias-root", preview.token, { sessionLabel: "alias-root" });
+  assert.equal(moved.state.totalItems, 1);
+
+  await aliasService.restore(moved.itemId);
+  const preview2 = await aliasService.preview("alias-root", { sessionLabel: "alias-root" });
+  const moved2 = await aliasService.moveToTrash("alias-root", preview2.token, { sessionLabel: "alias-root" });
+  await aliasService.purge(moved2.itemId);
+  const cleanup = await aliasService.waitForPendingCleanup();
+
+  assert.deepEqual(cleanup.warnings, []);
+  assert.equal(cleanup.removedImageCount, 1);
+  assert.equal(await exists(image.objectPath), false);
+  assert.equal(await exists(cacheFile), false);
+});
+
+test("批量清理：连续 purge 10 条仅扫描保留会话一次，删独占图并保留共享图", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const shared = await addImageObject(world, "batch-shared");
+  await addSession(world, { id: "retained", lines: [imageReference(shared.hash)] });
+
+  const exclusives = [];
+  const itemIds = [];
+  for (let i = 0; i < 10; i += 1) {
+    const img = await addImageObject(world, `batch-exclusive-${i}`);
+    exclusives.push(img);
+    await addSession(world, { id: `trash-${i}`, lines: [imageReference(img.hash), imageReference(shared.hash)] });
+    const plan = await world.service.preview(`trash-${i}`);
+    const moved = await world.service.moveToTrash(`trash-${i}`, plan.token);
+    itemIds.push(moved.itemId);
+  }
+
+  let rescanCalls = 0;
+  const realRescan = world.service._rescanForRetainedImages.bind(world.service);
+  world.service._rescanForRetainedImages = async (...args) => {
+    rescanCalls += 1;
+    return realRescan(...args);
+  };
+
+  for (const id of itemIds) {
+    await world.service.purge(id);
+  }
+  const cleanup = await world.service.waitForPendingCleanup();
+
+  assert.equal(rescanCalls, 1, "10 条连续 purge 应合并为 1 次全量引用扫描");
+  assert.equal(cleanup.removedImageCount, 10);
+  assert.deepEqual(cleanup.warnings, []);
+  for (const img of exclusives) assert.equal(await exists(img.objectPath), false);
+  assert.equal(await exists(shared.objectPath), true);
+  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+});
+
+test("批量清理：中间条目失败时，成功条目合并清理，失败条目及其引用图片保留", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const img1 = await addImageObject(world, "partial-1");
+  const imgSharedWithFailed = await addImageObject(world, "partial-shared-failed");
+  const img3 = await addImageObject(world, "partial-3");
+
+  await addSession(world, { id: "s1", lines: [imageReference(img1.hash), imageReference(imgSharedWithFailed.hash)] });
+  await addSession(world, { id: "s2", lines: [imageReference(imgSharedWithFailed.hash)] });
+  await addSession(world, { id: "s3", lines: [imageReference(img3.hash)] });
+
+  const ids = [];
+  for (const sid of ["s1", "s2", "s3"]) {
+    const plan = await world.service.preview(sid);
+    ids.push((await world.service.moveToTrash(sid, plan.token)).itemId);
+  }
+  // 破坏 s2 在回收站中的日志，使第 2 条 purge 失败
+  const s2Log = path.join(world.service.store.trashDir, ids[1], "project-a", "s2", "session.v4.jsonl");
+  await fsp.writeFile(s2Log, "{broken\n", "utf8");
+
+  let rescanCalls = 0;
+  const realRescan = world.service._rescanForRetainedImages.bind(world.service);
+  world.service._rescanForRetainedImages = async (...args) => {
+    rescanCalls += 1;
+    return realRescan(...args);
+  };
+
+  await world.service.purge(ids[0]);
+  await assert.rejects(world.service.purge(ids[1]), assertRecycleError("attachment-reference-scan-failed"));
+  await world.service.purge(ids[2]);
+  const cleanup = await world.service.waitForPendingCleanup();
+
+  // s2 仍在回收站且日志损坏，因此扫描剩余回收站会报错并保守保留图片；修好 s2 日志后重试，仅删除 img1 和 img3，保留 s2 引用的共享图
+  assert.equal(rescanCalls, 1);
+  assert.ok(cleanup.warnings.some((w) => w.startsWith("attachment-final-rescan-failed:")));
+  assert.equal(await exists(img1.objectPath), true);
+  assert.equal(await exists(imgSharedWithFailed.objectPath), true);
+  assert.equal(await exists(img3.objectPath), true);
+
+  await fsp.writeFile(s2Log, `${imageReference(imgSharedWithFailed.hash)}\n`, "utf8");
+  const backlog = await world.service.store.loadCleanupBacklog();
+  assert.equal(backlog.entries.length, 2);
+  const dueAt = Math.max(...backlog.entries.map((e) => Date.parse(e.nextRetryAt))) + 1000;
+  await world.service.retryCleanupBacklog(dueAt);
+
+  assert.equal(rescanCalls, 2, "批量重试 2 条 backlog 也应合并为 1 次扫描");
+  assert.equal(await exists(img1.objectPath), false);
+  assert.equal(await exists(img3.objectPath), false);
+  assert.equal(await exists(imgSharedWithFailed.objectPath), true, "仍在回收站中的失败条目引用的图片必须保留");
+  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+});
+
+test("批量清理：第 2 条提交后崩溃，重启可恢复第 2 条并由重试队列清理已停靠的第 1 条图片", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const img1 = await addImageObject(world, "crash-batch-1");
+  const img2 = await addImageObject(world, "crash-batch-2");
+  const shared = await addImageObject(world, "crash-batch-shared");
+  await addSession(world, { id: "keep", lines: [imageReference(shared.hash)] });
+  await addSession(world, { id: "b1", lines: [imageReference(img1.hash), imageReference(shared.hash)] });
+  await addSession(world, { id: "b2", lines: [imageReference(img2.hash), imageReference(shared.hash)] });
+
+  const id1 = (await world.service.moveToTrash("b1", (await world.service.preview("b1")).token)).itemId;
+  const id2 = (await world.service.moveToTrash("b2", (await world.service.preview("b2")).token)).itemId;
+
+  let stepHit = false;
+  const crashing = new SessionRecycleService(world.ctx, {
+    ...world.serviceOptions,
+    async onStep(step, detail) {
+      if (step === "purge-after-commit" && detail?.itemId === id2) {
+        stepHit = true;
+        const err = new Error("simulated crash on second purge");
+        err.simulatedCrash = true;
+        throw err;
+      }
+    },
+  });
+  await crashing.purge(id1);
+  await assert.rejects(crashing.purge(id2), (err) => err.simulatedCrash === true);
+  assert.equal(stepHit, true);
+  crashing.stopCleanupRetries();
+
+  // 模拟进程重启：新实例加载并执行到期清理队列
+  const fresh = world.newService();
+  assert.equal((await fresh.state()).totalItems, 0);
+  await fresh.retryCleanupBacklog(Date.now() + 60_000);
+  assert.equal(await exists(img1.objectPath), false);
+  assert.equal(await exists(img2.objectPath), false);
+  assert.equal(await exists(shared.objectPath), true);
+  assert.equal(await exists(journalPath(world)), false);
+  assert.equal((await fresh.store.loadCleanupBacklog()).entries.length, 0);
+});
+
+test("projection cache：仅在 remove 完成、无在途写入且宽限期满后才回收保护记录", async () => {
+  const rows = new Map();
+  const table = {
+    get: (k) => rows.get(k),
+    put: async (k, v) => { rows.set(k, v); },
+    delete: async (k) => rows.delete(k),
+  };
+  let finishInFlight;
+  const inFlightPromise = new Promise((resolve) => { finishInFlight = resolve; });
+  const dirty = new Map();
+  const cache = {
+    requireTable: () => table,
+    dirty,
+    async write(session) {
+      await inFlightPromise;
+      await table.put(session.id, { identity: session.header, checkpoint: 99 });
+    },
+  };
+  const GUARD_MARK = Symbol.for("dsh-session-record-recycle.projection-cache-guard");
+  const identity = { createdAt: 1000, cwd: "/work", isSeeded: false };
+  const liveSession = { id: "s-live", header: identity };
+
+  // 先建立一次删除保护以安装 write 追踪，然后模拟在途写入
+  const firstGuard = beginProjectionCacheDeletion(cache, "s-idle", [identity], { tombstoneTtlMs: 100 });
+  await firstGuard.remove();
+
+  const writePromise = cache.write(liveSession);
+  dirty.set(liveSession, { pending: 1 });
+  const liveGuard = beginProjectionCacheDeletion(cache, "s-live", [identity], { tombstoneTtlMs: 100 });
+  await liveGuard.remove();
+
+  // 即使时间远远超过宽限期，有在途写入或在 dirty 中时都不能回收 s-live，但 s-idle 可以回收
+  const farFuture = Date.now() + 60_000;
+  assert.equal(pruneProjectionCacheGuards(cache, farFuture), 1);
+  assert.equal(table.put[GUARD_MARK].removed.has("s-idle"), false);
+  assert.equal(table.put[GUARD_MARK].removed.has("s-live"), true);
+
+  // 在途写入完成时被 tombstone 拦截，不会重新生成缓存行
+  dirty.delete(liveSession);
+  finishInFlight();
+  await writePromise;
+  assert.equal(rows.has("s-live"), false);
+
+  // 写入刚结束时仍在宽限期内，不回收；超过宽限期后再回收
+  assert.equal(pruneProjectionCacheGuards(cache, Date.now()), 0);
+  assert.equal(table.put[GUARD_MARK].removed.has("s-live"), true);
+  assert.equal(pruneProjectionCacheGuards(cache, Date.now() + 60_000), 1);
+  assert.equal(table.put[GUARD_MARK].removed.size, 0);
+});

@@ -10,8 +10,10 @@ import {
   collectSessionLogFiles,
   decodeSessionLog,
   isSessionLogFilename,
+  readFirstSessionLogRecord,
   removeExclusiveImageObjects,
   scanSessionDirectories,
+  scanSessionLogFile,
   scanStorageReferences,
 } from "../lib/attachments.js";
 import {
@@ -106,12 +108,21 @@ test("collectSessionLogFiles 递归收集所有代际日志、忽略非日志文
   ].sort());
 });
 
-test("collectSessionLogFiles 遇到任何 symlink 都 fail closed", async (t) => {
+test("collectSessionLogFiles 遇到任何 symlink（含根目录本身）都 fail closed", async (t) => {
   const root = await tempDir(t);
   await fsp.writeFile(path.join(root, "target.txt"), "x");
   await fsp.symlink(path.join(root, "target.txt"), path.join(root, "linked.txt"));
   await assert.rejects(
     collectSessionLogFiles(root),
+    assertRecycleError("unsafe-session-tree"),
+  );
+
+  const realDir = path.join(root, "real-dir");
+  const linkDir = path.join(root, "link-dir");
+  await fsp.mkdir(realDir, { recursive: true });
+  await fsp.symlink(realDir, linkDir, "dir");
+  await assert.rejects(
+    collectSessionLogFiles(linkDir),
     assertRecycleError("unsafe-session-tree"),
   );
 });
@@ -132,6 +143,62 @@ test("scanSessionDirectories 合并多个目录并解压 zstd 引用", async (t)
 
   const hashes = await scanSessionDirectories([first, path.join(root, "second")]);
   assert.deepEqual([...hashes].sort(), [firstHash, secondHash].sort());
+});
+
+test("scanSessionLogFile 流式解压多帧 zstd、处理超 chunk 边界、拒绝坏帧与截断帧", async (t) => {
+  const root = await tempDir(t);
+  const h1 = "1".repeat(64);
+  const h2 = "2".repeat(64);
+  const h3 = "3".repeat(64);
+
+  // 多帧串联 zstd，包含大于 64KB chunk 的单行和跨帧内容
+  const bigPad = "中".repeat(40_000);
+  const frame1 = zlib.zstdCompressSync(Buffer.from(`${JSON.stringify({ type: "session", id: "s1", createdAt: 100 })}\n${imageReference(h1)}\n`, "utf8"));
+  const frame2 = zlib.zstdCompressSync(Buffer.from(`${JSON.stringify({ type: "message", text: bigPad, attachment: { attachmentId: `sha256:${h2}` } })}\n`, "utf8"));
+  const frame3 = zlib.zstdCompressSync(Buffer.from(`${imageReference(h3)}\r\n`, "utf8"));
+  const multiPath = path.join(root, "session.v4.jsonl.zstd");
+  await fsp.writeFile(multiPath, Buffer.concat([frame1, frame2, frame3]));
+
+  const hashes = await scanSessionLogFile(multiPath);
+  assert.deepEqual([...hashes].sort(), [h1, h2, h3]);
+
+  const header = await readFirstSessionLogRecord(multiPath);
+  assert.equal(header.type, "session");
+  assert.equal(header.id, "s1");
+
+  // 坏 zstd 数据报错
+  const corruptPath = path.join(root, "corrupt.jsonl.zstd");
+  await fsp.writeFile(corruptPath, "not-valid-zstd");
+  await assert.rejects(scanSessionLogFile(corruptPath), assertRecycleError("session-log-unreadable"));
+
+  // 截断的 zstd 帧报错
+  const truncPath = path.join(root, "trunc.jsonl.zstd");
+  await fsp.writeFile(truncPath, frame1.subarray(0, frame1.length - 3));
+  await assert.rejects(scanSessionLogFile(truncPath), assertRecycleError("session-log-unreadable"));
+
+  // 多帧内含损坏 JSON 行报错并指明行号
+  const badJsonPath = path.join(root, "badjson.jsonl.zstd");
+  await fsp.writeFile(badJsonPath, Buffer.concat([
+    frame1,
+    zlib.zstdCompressSync(Buffer.from("{broken-json\n", "utf8")),
+  ]));
+  await assert.rejects(scanSessionLogFile(badJsonPath), assertRecycleError("session-log-unreadable"));
+});
+
+test("scanStorageReferences 流式扫描跨 64KB chunk 边界的哈希 token 不漏检", async (t) => {
+  const root = await tempDir(t);
+  const storageRoot = path.join(root, "storages");
+  await fsp.mkdir(storageRoot, { recursive: true });
+  const boundaryHash = "b".repeat(64);
+  // 故意把哈希放在 65536 字节边界正中间
+  const prefix = "a".repeat(65520);
+  await fsp.writeFile(
+    path.join(storageRoot, "big.json"),
+    JSON.stringify({ pad: prefix, ref: `sha256:${boundaryHash}` }),
+    "utf8",
+  );
+  const hashes = await scanStorageReferences(storageRoot);
+  assert.equal(hashes.has(boundaryHash), true);
 });
 
 test("scanStorageReferences 仅在 .json 中以宽松正则收集哈希，遇 symlink fail closed", async (t) => {
@@ -219,4 +286,42 @@ test("removeExclusiveImageObjects 在没有 objects 目录时返回空结果", a
   const root = await tempDir(t);
   const result = await removeExclusiveImageObjects(path.join(root, "attachments"), ["a".repeat(64)]);
   assert.deepEqual(result, { removed: [], warnings: [] });
+});
+
+test("removeExclusiveImageObjects 拒绝父级目录（attachments/v1/objects/分片）为符号链接，不删外部文件", async (t) => {
+  const root = await tempDir(t);
+  const home = path.join(root, "home");
+  const outside = path.join(root, "outside");
+  const payload = Buffer.from("external-image-payload");
+  const hash = hashOf(payload);
+  const shard = hash.slice(0, 2);
+
+  // 1) attachments 父目录是符号链接
+  const outsideV1Objects = path.join(outside, "v1", "objects", shard);
+  const outsideFile1 = path.join(outsideV1Objects, hash);
+  await fsp.mkdir(outsideV1Objects, { recursive: true });
+  await fsp.writeFile(outsideFile1, payload);
+  await fsp.mkdir(home, { recursive: true });
+  await fsp.symlink(outside, path.join(home, "attachments"), "dir");
+
+  await assert.rejects(
+    removeExclusiveImageObjects(path.join(home, "attachments", "v1"), [hash], { boundaryRoot: home }),
+    assertRecycleError("unsafe-attachment-path"),
+  );
+  assert.equal(await exists(outsideFile1), true);
+
+  // 2) objects 分片目录是符号链接
+  await fsp.rm(path.join(home, "attachments"));
+  const objectsDir = path.join(home, "attachments", "v1", "objects");
+  await fsp.mkdir(objectsDir, { recursive: true });
+  await fsp.symlink(outsideV1Objects, path.join(objectsDir, shard), "dir");
+
+  const result = await removeExclusiveImageObjects(
+    path.join(home, "attachments", "v1"),
+    [hash],
+    { boundaryRoot: home },
+  );
+  assert.deepEqual(result.removed, []);
+  assert.equal(result.warnings.length, 1);
+  assert.equal(await exists(outsideFile1), true);
 });
