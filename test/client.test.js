@@ -687,7 +687,7 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.equal(store.getSnapshot().busy, false);
   assert.equal(store.getSnapshot().toast.text, "已永久删除会话");
   assert.equal(store.getSnapshot().toast.view, undefined);
-  assert.equal(store.getSnapshot().toast.detail, "另外清理了 2 个独占图片对象。 有 1 条清理警告。");
+  assert.equal(store.getSnapshot().toast.detail, "有 1 条清理警告。");
   assert.deepEqual(store.getSnapshot().toast.warnings, ["purge-warning"]);
   assert.equal(store.getSnapshot().toast.sticky, true);
   assert.equal(ctxCalls.refreshSessions, 1);
@@ -936,11 +936,11 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
   assert.equal(store.getSnapshot().dialogError, null);
   assert.deepEqual(store.getSnapshot().trashSelected, []);
   assert.equal(store.getSnapshot().toast.text, "已永久删除选中的 2 个会话");
-  assert.equal(store.getSnapshot().toast.detail, "另外清理了 1 个独占图片对象。");
+  assert.equal(store.getSnapshot().toast.detail, null);
   assert.equal(store.getSnapshot().busy, false);
 });
 
-test("Toast：撤销入口与普通提示均 1 秒自动消失；dispose 清理定时器", (t) => {
+test("Toast：撤销入口、普通提示与报错提示均 1 秒自动消失；悬停/聚焦暂停，离开后重新计 1 秒；dispose 清理定时器", (t) => {
   const { plugin } = loadClient();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { ctx } = makeCtx();
@@ -958,6 +958,47 @@ test("Toast：撤销入口与普通提示均 1 秒自动消失；dispose 清理�
   assert.equal(store.getSnapshot().toast.text, "已恢复");
   t.mock.timers.tick(1);
   assert.equal(store.getSnapshot().toast, null);
+
+  // 报错提示条也 1 秒自动消失；悬停暂停，移走后重新计满 1 秒
+  store.showToast({ kind: "error", text: "撤销失败" });
+  t.mock.timers.tick(700);
+  assert.equal(store.getSnapshot().toast.text, "撤销失败");
+  store.pauseToastTimer();
+  t.mock.timers.tick(5000);
+  assert.equal(store.getSnapshot().toast.text, "撤销失败");
+  store.resumeToastTimer();
+  t.mock.timers.tick(999);
+  assert.equal(store.getSnapshot().toast.text, "撤销失败");
+  t.mock.timers.tick(1);
+  assert.equal(store.getSnapshot().toast, null);
+
+  // 渲染出的 .dsr-toast 节点绑定了 onMouseEnter / onMouseLeave / onFocus / onBlur
+  plugin.apply({
+    ...ctx,
+    slots: {
+      inject(_name, factory) {
+        factory();
+      },
+      register() {
+        return () => {};
+      },
+    },
+  });
+  const activeStore = plugin.__testing.getStore();
+  t.after(() => activeStore.dispose());
+  activeStore.showToast({ kind: "error", text: "操作失败" });
+  const overlay = plugin.__testing.OverlayRoot();
+  const toastNode = findNode(overlay, (node) => typeof node.props?.className === "string" && node.props.className.includes("dsr-toast"));
+  assert.ok(toastNode);
+  t.mock.timers.tick(600);
+  toastNode.props.onMouseEnter();
+  t.mock.timers.tick(3000);
+  assert.equal(activeStore.getSnapshot().toast.text, "操作失败");
+  toastNode.props.onMouseLeave();
+  t.mock.timers.tick(999);
+  assert.equal(activeStore.getSnapshot().toast.text, "操作失败");
+  t.mock.timers.tick(1);
+  assert.equal(activeStore.getSnapshot().toast, null);
 
   store.showToast({ kind: "success", text: "稍后消失", undoId: "item-2" });
   store.dispose();

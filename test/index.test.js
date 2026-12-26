@@ -12,7 +12,7 @@ const OWNER = { principal: { kind: "owner" } };
 test("package metadata: engines.dsh covers the verified DSH compatibility range", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.engines.dsh, ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1");
-  assert.equal(pkg.version, "2.1.0");
+  assert.equal(pkg.version, "2.1.1");
 });
 
 class FakeResponse {

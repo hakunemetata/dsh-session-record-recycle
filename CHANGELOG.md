@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.1.1] - 2026-12-26
+
+### Changed
+
+- Error toasts now auto-dismiss after 1 second like standard and undo toasts;
+  hovering or focusing a toast pauses its countdown, and leaving it restarts the
+  full 1-second timer.
+- Remove the extra cleaned-images detail from the permanent-deletion success
+  toast while keeping cleanup warnings and the warning count.
+
+### Fixed
+
+- Reject symlinks or non-directories at the recycle-bin data directory and its
+  metadata files (`manifest.json`, `journal.json`, `cleanup-backlog.json`) by
+  routing store reads, writes, and removals through the DSH_HOME boundary guard.
+- Decode multi-frame `.jsonl.zstd` session logs frame by frame in
+  `decodeSessionLog()` so older Node 22 releases no longer truncate after the
+  first frame.
+- Stop retrying a failed background cleanup after 10 attempts: log the final
+  warnings and drop the backlog entry so the committed item cannot reappear in
+  the recycle bin.
+
 ## [2.1.0] - 2026-12-26
 
 ### Added

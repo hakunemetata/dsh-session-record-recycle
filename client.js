@@ -236,16 +236,33 @@ window.__ModuleLoader__.load({
         }
       }
 
-      showToast(toast) {
-        if (this.disposed) return;
-        const id = ++this.toastSeq;
-        this.emit({ toast: Object.assign({ id }, toast) });
+      startToastTimer(toast) {
         this.cancelToastTimer();
-        if (toast.sticky) return;
+        if (this.disposed || !toast || toast.sticky) return;
+        const id = toast.id;
         this.toastTimer = setTimeout(() => {
           this.toastTimer = null;
           if (this.snapshot.toast?.id === id) this.emit({ toast: null });
         }, toast.undoId ? TOAST_UNDO_MS : TOAST_DEFAULT_MS);
+      }
+
+      pauseToastTimer() {
+        this.cancelToastTimer();
+      }
+
+      resumeToastTimer() {
+        if (this.disposed || this.snapshot.toastBusy) return;
+        const toast = this.snapshot.toast;
+        if (!toast || toast.sticky) return;
+        this.startToastTimer(toast);
+      }
+
+      showToast(toast) {
+        if (this.disposed) return;
+        const id = ++this.toastSeq;
+        const next = Object.assign({ id }, toast);
+        this.emit({ toast: next });
+        this.startToastTimer(next);
       }
 
       dismissToast() {
@@ -639,6 +656,7 @@ window.__ModuleLoader__.load({
 
       async undoMove(itemId) {
         if (this.snapshot.toastBusy || typeof itemId !== "string" || itemId === "") return;
+        this.cancelToastTimer();
         this.emit({ toastBusy: true });
         try {
           const result = await apiRequest("/restore", { id: itemId });
@@ -723,7 +741,6 @@ window.__ModuleLoader__.load({
         let lastError = "";
         const failedIds = [];
         const warnings = [];
-        let imageCount = 0;
         let uncertain = false;
         const sessionCountById = new Map(
           (this.snapshot.trash?.trash ?? []).map((item) => [
@@ -738,7 +755,6 @@ window.__ModuleLoader__.load({
             completed += 1;
             completedSessions += sessionCountById.get(id) ?? 1;
             if (Array.isArray(result.warnings)) warnings.push(...result.warnings);
-            imageCount += Number.isFinite(result.removedImageCount) ? result.removedImageCount : 0;
             this.emit({
               trash: result.state,
               trashPage: paginateTrash(result.state, this.snapshot.trashPage ?? 0).page,
@@ -818,7 +834,6 @@ window.__ModuleLoader__.load({
         await refreshLists(this.ctx);
         if (warnings.length > 0) console.warn("[dsh-session-record-recycle] purge warnings", warnings);
         const detailParts = [];
-        if (imageCount > 0) detailParts.push(`另外清理了 ${imageCount} 个独占图片对象。`);
         if (warnings.length > 0) detailParts.push(`有 ${warnings.length} 条清理警告。`);
         const cleanup = this.snapshot.trash?.cleanup;
         if (cleanup?.status === "running" || cleanup?.status === "retry-pending") {
@@ -1553,6 +1568,14 @@ window.__ModuleLoader__.load({
           className: `dsr-toast dsr-toast--${tone}`,
           role: toast.kind === "error" ? "alert" : "status",
           "aria-live": toast.kind === "error" ? "assertive" : "polite",
+          onMouseEnter: () => store.pauseToastTimer(),
+          onMouseLeave: () => store.resumeToastTimer(),
+          onFocus: () => store.pauseToastTimer(),
+          onBlur: (event) => {
+            if (!event?.currentTarget?.contains?.(event.relatedTarget)) {
+              store.resumeToastTimer();
+            }
+          },
         },
         h(
           "div",
