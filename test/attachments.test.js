@@ -81,13 +81,28 @@ test("collectAttachmentHashesFromText 跳过空行、解析每行并拒绝坏行
   );
 });
 
-test("decodeSessionLog 支持普通 JSONL 与 zstd，坏压缩数据报错", () => {
+test("decodeSessionLog 支持普通 JSONL、单帧与多帧 zstd，坏数据或截断帧报错", () => {
   const text = '{"ok":true}\n';
   assert.equal(decodeSessionLog(Buffer.from(text), "session.v4.jsonl"), text);
   const compressed = zlib.zstdCompressSync(Buffer.from(text, "utf8"));
   assert.equal(decodeSessionLog(compressed, "session.v4.jsonl.zstd"), text);
+
+  const part1 = '{"line":1}\n';
+  const part2 = '{"line":2,"msg":"多帧内容"}\n';
+  const part3 = '{"line":3}\n';
+  const multiFrame = Buffer.concat([
+    zlib.zstdCompressSync(Buffer.from(part1, "utf8")),
+    zlib.zstdCompressSync(Buffer.from(part2, "utf8")),
+    zlib.zstdCompressSync(Buffer.from(part3, "utf8")),
+  ]);
+  assert.equal(decodeSessionLog(multiFrame, "session.v4.jsonl.zstd"), part1 + part2 + part3);
+
   assert.throws(
     () => decodeSessionLog(Buffer.from("not zstd"), "session.v4.jsonl.zstd"),
+    assertRecycleError("session-log-unreadable"),
+  );
+  assert.throws(
+    () => decodeSessionLog(multiFrame.subarray(0, multiFrame.length - 3), "session.v4.jsonl.zstd"),
     assertRecycleError("session-log-unreadable"),
   );
 });

@@ -853,3 +853,120 @@ test("projection cache：仅在 remove 完成、无在途写入且宽限期满�
   assert.equal(pruneProjectionCacheGuards(cache, Date.now() + 60_000), 1);
   assert.equal(table.put[GUARD_MARK].removed.size, 0);
 });
+
+test("路径边界：session-recycle 数据目录本身被替换为符号链接时拒绝读写并保护外部文件", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  await addSession(world, { id: "s-symlink-root" });
+
+  const outsideDir = path.join(world.tempRoot, "outside-recycle-data");
+  await fsp.mkdir(outsideDir, { recursive: true });
+  const sentinelManifest = path.join(outsideDir, "manifest.json");
+  const sentinelJournal = path.join(outsideDir, "journal.json");
+  await fsp.writeFile(sentinelManifest, JSON.stringify({ version: 1, items: [] }), "utf8");
+  await fsp.writeFile(sentinelJournal, JSON.stringify({ version: 1, kind: "external" }), "utf8");
+
+  const dataDir = path.join(world.dshHome, "session-recycle");
+  await fsp.rm(dataDir, { recursive: true, force: true });
+  await fsp.symlink(outsideDir, dataDir, "dir");
+
+  const service = world.newService();
+  await assert.rejects(service.state(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(service.preview("s-symlink-root"), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(
+    service.moveToTrash("s-symlink-root", "0".repeat(64)),
+    assertRecycleError("unsafe-session-path"),
+  );
+  await assert.rejects(
+    service.store.clearJournal(),
+    assertRecycleError("unsafe-session-path"),
+  );
+
+  // 外部目录中的文件未被修改或删除
+  assert.equal(await exists(sentinelManifest), true);
+  assert.equal(await exists(sentinelJournal), true);
+});
+
+test("后台重试上限：每个会话最多重试 10 次，超限后放弃不再处理且不重现于回收站列表", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const image = await addImageObject(world, "max-retry-image");
+  const moved = await moveOne(world, { lines: [imageReference(image.hash)] });
+
+  // 把 attachments 目录换成符号链接，使每次清理都稳定失败
+  const attachmentsDir = path.join(world.dshHome, "attachments");
+  const outsideAttachments = path.join(world.tempRoot, "outside-max-retry-attachments");
+  await fsp.rename(attachmentsDir, outsideAttachments);
+  await fsp.symlink(outsideAttachments, attachmentsDir, "dir");
+
+  await world.service.purge(moved.itemId);
+  await world.service.waitForPendingCleanup();
+
+  // 初次失败记录 attempts = 1；随后再连续重试 9 次（attempts 2..10），队列仍保留
+  for (let expectedAttempts = 1; expectedAttempts <= 10; expectedAttempts += 1) {
+    const backlog = await world.service.store.loadCleanupBacklog();
+    assert.equal(backlog.entries.length, 1);
+    assert.equal(backlog.entries[0].attempts, expectedAttempts);
+    const state = await world.service.state();
+    assert.equal(state.totalItems, 0);
+    assert.equal(state.cleanup.status, "retry-pending");
+    if (expectedAttempts < 10) {
+      const dueAt = Date.parse(backlog.entries[0].nextRetryAt) + 1000;
+      await world.service.retryCleanupBacklog(dueAt);
+    }
+  }
+
+  // 第 10 次重试（attempts 变为 11 > 10）仍失败：放弃该条目并移出队列，回收站列表仍为空
+  const finalBacklog = await world.service.store.loadCleanupBacklog();
+  const finalDueAt = Date.parse(finalBacklog.entries[0].nextRetryAt) + 1000;
+  await world.service.retryCleanupBacklog(finalDueAt);
+
+  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  const afterState = await world.service.state();
+  assert.equal(afterState.totalItems, 0);
+  assert.equal(afterState.trash.length, 0);
+  assert.notEqual(afterState.cleanup.status, "retry-pending");
+
+  // 后续再次触发重试不会再执行扫描或把条目放回队列
+  let rescanCalls = 0;
+  const realRescan = world.service._rescanForRetainedImages.bind(world.service);
+  world.service._rescanForRetainedImages = async (...args) => {
+    rescanCalls += 1;
+    return realRescan(...args);
+  };
+  await world.service.retryCleanupBacklog(finalDueAt + 3600_000);
+  assert.equal(rescanCalls, 0);
+  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+});
+
+test("后台重试上限（批量）：2 条队列同时达到 10 次重试上限后全部放弃且不重现", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const img1 = await addImageObject(world, "batch-max-1");
+  const img2 = await addImageObject(world, "batch-max-2");
+  await addSession(world, { id: "bm1", lines: [imageReference(img1.hash)] });
+  await addSession(world, { id: "bm2", lines: [imageReference(img2.hash)] });
+  const id1 = (await world.service.moveToTrash("bm1", (await world.service.preview("bm1")).token)).itemId;
+  const id2 = (await world.service.moveToTrash("bm2", (await world.service.preview("bm2")).token)).itemId;
+
+  const attachmentsDir = path.join(world.dshHome, "attachments");
+  const outsideAttachments = path.join(world.tempRoot, "outside-batch-max-attachments");
+  await fsp.rename(attachmentsDir, outsideAttachments);
+  await fsp.symlink(outsideAttachments, attachmentsDir, "dir");
+
+  await world.service.purge(id1);
+  await world.service.purge(id2);
+  await world.service.waitForPendingCleanup();
+
+  for (let i = 0; i < 10; i += 1) {
+    const backlog = await world.service.store.loadCleanupBacklog();
+    assert.equal(backlog.entries.length, 2);
+    const dueAt = Math.max(...backlog.entries.map((e) => Date.parse(e.nextRetryAt))) + 1000;
+    await world.service.retryCleanupBacklog(dueAt);
+  }
+
+  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  const state = await world.service.state();
+  assert.equal(state.totalItems, 0);
+  assert.notEqual(state.cleanup.status, "retry-pending");
+});

@@ -87,7 +87,7 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 3. 删除回收站条目目录，持久化移除 manifest 条目（提交）。`/purge` 此时立即返回 `cleanupPending: true` 的早结果：`state` 已是提交后的快照，`removedImageCount` 为 0，`skippedImageCount` 为候选数，`warnings` 为空。`state()` 在 `cleanupPending` 时直接返回内存快照，不排队等后台扫描。
 4. 同一串行队列的后台任务清理缓存行及 `<DSH_HOME>/storages/session_projcache/sessions/<sessionId>.json`，保留同 ID 下已属于其他生命周期的缓存。连续批量彻底删除时，各会话组仍逐组写入日志并提交，已提交条目的候选附件会先停靠到 `cleanup-backlog.json` 并合并为一次全量引用扫描与一次独占图片删除；批量到期重试同样合并为一次扫描。每次清理（含崩溃恢复和重试）都重新解析会话根目录，以流式读取与异步 zstd 解压扫描当前会话目录、其他回收站条目目录以及 `<DSH_HOME>/storages/**/*.json` 的引用。只删除无引用且对象文件哈希与路径哈希一致的 `<DSH_HOME>/attachments/v1/objects/<2位>/<64位>` 图片对象。扫描失败时保留图片。投影缓存删除 tombstone 仅在删除完成、无在途 `cache.write`、会话已不在 `dirty` 集合且保守宽限期（默认 10 分钟）满后才按需懒回收，避免迟到写入把已删缓存重新生成。
 5. 后台收尾成功时清 journal。若返回 warning（例如扫描/解压/解析失败），保守保留候选图片，把条目（item 快照、候选哈希、attempts、nextRetryAt、lastWarnings）写入 `cleanup-backlog.json`，再清 journal。后台抛出意外异常时同样写队列并清 journal；若连队列也写不进去，则保留 journal 并在下次加载时由 `_recoverPurgeJournal` 重试。
-6. 自动重试由 `startCleanupRetries()` 驱动：插件 `ctx.effect` 在加载时启动，立即检查一次，之后每 60 秒检查；只处理已到 `nextRetryAt` 的条目（首次失败 +30 秒，后续按 2 倍退避，封顶 6 小时，attempts 封顶 999）。重试只重复幂等的投影缓存/图片清理，不会再动会话日志或 manifest；成功则从队列移除，失败则递增 attempts 并重排下次时间。回收站显示待重试数量，详细告警保存在 Host 日志。
+6. 自动重试由 `startCleanupRetries()` 驱动：插件 `ctx.effect` 在加载时启动，立即检查一次，之后每 60 秒检查；只处理已到 `nextRetryAt` 的条目（首次失败 +30 秒，后续按 2 倍退避，封顶 6 小时；每个会话最多重试 10 次）。重试只重复幂等的投影缓存/图片清理，不会再动会话日志或 manifest；成功则从队列移除，失败则递增 attempts 并重排下次时间；超过 10 次仍失败时记录告警并移出队列不再处理，且该条目不会重现于回收站列表。回收站显示待重试数量，详细告警保存在 Host 日志。
 7. 最终计数与 warning 通过 `waitForPendingCleanup()`（测试用途）或服务实例的 `lastPurgeCleanup` 读取。后台收尾期间后续 mutation 会排队等待，但 `state()` 仍可立即返回已提交快照。
 8. 崩溃后，`ready` 日志先重建投影缓存 tombstone，成功后继续完成删除和清理。若日志来自已发布旧版（版本 1 且无 `phase`），清单可读且该条目的回收站目录已不存在时才补做清单提交和清理。目录仍存在、清单缺失或日志无法识别时，保留日志并报告错误。历史开发版本的 `preparing` 日志只清日志，不删除数据。收尾产生 warning 时，同样写入 cleanup backlog。
 
@@ -139,7 +139,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - 不注册任何 tool 或允许模型触发的操作。
 - 请求体有大小上限，所有外部输入做型别/长度校验。
 - 所有 sessionId 只用于匹配，不直接拼接到任何 shell 命令。
-- 文件操作前以当前 `DSH_HOME` 的实际目录为边界，对回收站（`session-recycle/trash/<itemId>`）、投影缓存（`storages/session_projcache/sessions/<sessionId>.json`）和附件对象（`attachments/v1/objects/<2位>/<64位>`）的每一级父目录及末级目标做 `lstat`/`realpath` 校验，覆盖正常删除、崩溃恢复与后台重试三条路径；拒绝任何符号链接与越界路径，同时兼容 macOS 常见路径别名（如 `/var` → `/private/var` 或 `DSH_HOME` 本身经符号链接指向实际数据目录）。回收站清单的路径在读取时重新验证，防篡改。
+- 文件操作前以当前 `DSH_HOME` 的实际目录为边界，对回收站数据目录及其元数据文件（`session-recycle`、`manifest.json`、`journal.json`、`cleanup-backlog.json`）、回收站条目目录（`session-recycle/trash/<itemId>`）、投影缓存（`storages/session_projcache/sessions/<sessionId>.json`）和附件对象（`attachments/v1/objects/<2位>/<64位>`）的每一级父目录及末级目标做 `lstat`/`realpath` 校验，覆盖正常删除、崩溃恢复与后台重试三条路径；拒绝任何符号链接与越界路径，同时兼容 macOS 常见路径别名（如 `/var` → `/private/var` 或 `DSH_HOME` 本身经符号链接指向实际数据目录）。回收站清单的路径在读取时重新验证，防篡改。
 
 ## 测试
 
@@ -154,7 +154,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末页回退、焦点与滚动容器样式）、多选状态/批量恢复/批量彻底删除及成功后保持面板。
 - `test/review-regressions.test.js` 覆盖 journal 故障、会话根目录搬迁、工作区状态、活动复查、投影缓存生命周期与兼容矩阵一致性。
 
-当前基线为 164 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线为 168 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
 
 ### 多版本真实 DSH smoke
 

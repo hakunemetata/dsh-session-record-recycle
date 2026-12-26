@@ -222,3 +222,58 @@ test("ManifestStore：cleanup backlog 拒绝坏版本、重复 item、坏候选�
   await store.saveCleanupBacklog({ version: 1, entries: [entry] });
   assert.deepEqual(await store.loadCleanupBacklog(), { version: 1, entries: [entry] });
 });
+
+test("ManifestStore：拒绝数据目录或元数据文件本身为符号链接，并保护外部文件", async (t) => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dsh-recycle-manifest-symlink-"));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const dshHome = path.join(root, "dsh-home");
+  const outside = path.join(root, "outside");
+  await fsp.mkdir(dshHome, { recursive: true });
+  await fsp.mkdir(outside, { recursive: true });
+
+  const outsideManifest = path.join(outside, "manifest.json");
+  const outsideJournal = path.join(outside, "journal.json");
+  const outsideBacklog = path.join(outside, "cleanup-backlog.json");
+  await fsp.writeFile(outsideManifest, '{"version":1,"items":[]}', "utf8");
+  await fsp.writeFile(outsideJournal, '{"version":1,"kind":"external"}', "utf8");
+  await fsp.writeFile(outsideBacklog, '{"version":1,"entries":[]}', "utf8");
+
+  // 1) session-recycle 目录本身是符号链接
+  const validJournal = {
+    version: 1,
+    kind: "move",
+    item: exampleItem("r-journal"),
+    root: path.join(dshHome, "sessions"),
+  };
+  const linkDataDir = path.join(dshHome, "session-recycle");
+  await fsp.symlink(outside, linkDataDir, "dir");
+  const dirStore = new ManifestStore(linkDataDir, { boundaryRoot: dshHome });
+  await assert.rejects(dirStore.ensureDirs(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.load(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.save({ version: 1, items: [] }), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.loadJournal(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.saveJournal(validJournal), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.clearJournal(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.loadCleanupBacklog(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.saveCleanupBacklog({ version: 1, entries: [] }), assertRecycleError("unsafe-session-path"));
+
+  // 2) 真实 dataDir 下，各个 JSON 元数据文件是符号链接
+  await fsp.rm(linkDataDir);
+  await fsp.mkdir(linkDataDir, { recursive: true });
+  await fsp.symlink(outsideManifest, path.join(linkDataDir, "manifest.json"));
+  await fsp.symlink(outsideJournal, path.join(linkDataDir, "journal.json"));
+  await fsp.symlink(outsideBacklog, path.join(linkDataDir, "cleanup-backlog.json"));
+
+  await assert.rejects(dirStore.load(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.save({ version: 1, items: [] }), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.loadJournal(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.saveJournal(validJournal), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.clearJournal(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.loadCleanupBacklog(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(dirStore.saveCleanupBacklog({ version: 1, entries: [] }), assertRecycleError("unsafe-session-path"));
+
+  // 外部文件内容完好无损
+  assert.equal(await fsp.readFile(outsideManifest, "utf8"), '{"version":1,"items":[]}');
+  assert.equal(await fsp.readFile(outsideJournal, "utf8"), '{"version":1,"kind":"external"}');
+  assert.equal(await fsp.readFile(outsideBacklog, "utf8"), '{"version":1,"entries":[]}');
+});

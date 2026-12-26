@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-record-recycle",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "type": "module",
   "description": "A session recycle bin for DeepSeek Harness: restore or permanently delete DSH sessions, their recursive subagent descendants, and exclusively referenced images.",
   "license": "MIT",
