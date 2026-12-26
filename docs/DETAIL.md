@@ -80,25 +80,22 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 ### 彻底删除
 
 1. 扫描回收站条目目录中的图片引用（`attachmentId` 结构字段），得到候选哈希。
-2. 写入 `purge` journal（含候选哈希和成员生命周期信息）后，为投影缓存建立按会话与生命周期匹配的删除 tombstone；建立失败则清 journal 并拒绝，不执行任何删除。
+2. 先为投影缓存建立按会话与生命周期匹配的删除 tombstone；成功后写入 `phase: "ready"` 的 `purge` journal（含候选哈希和成员生命周期信息）。tombstone 建立失败时拒绝，不写 journal、不执行任何删除。若 journal 写入抛错，会读回磁盘确认它是否已保存；确认未落盘才回滚 tombstone 并清理日志，已经落盘则继续提交。
 3. 删除回收站条目目录，持久化移除 manifest 条目（提交）。`/purge` 此时立即返回 `cleanupPending: true` 的早结果：`state` 已是提交后的快照，`removedImageCount` 为 0，`skippedImageCount` 为候选数，`warnings` 为空。`state()` 在 `cleanupPending` 时直接返回内存快照，不排队等后台扫描。
 4. 同一串行队列的后台任务清理缓存行及 `<DSH_HOME>/storages/session_projcache/sessions/<sessionId>.json`，保留同 ID 下已属于其他生命周期的缓存。每次清理（含崩溃恢复和重试）都重新解析会话根目录，全量扫描当前会话目录、其他回收站条目目录以及 `<DSH_HOME>/storages/**/*.json` 的引用。只删除无引用且对象文件哈希与路径哈希一致的 `<DSH_HOME>/attachments/v1/objects/<2位>/<64位>` 图片对象。扫描失败时保留图片。
 5. 后台收尾成功时清 journal。若返回 warning（例如扫描/解压/解析失败），保守保留候选图片，把条目（item 快照、候选哈希、attempts、nextRetryAt、lastWarnings）写入 `cleanup-backlog.json`，再清 journal。后台抛出意外异常时同样写队列并清 journal；若连队列也写不进去，则保留 journal 并在下次加载时由 `_recoverPurgeJournal` 重试。
 6. 自动重试由 `startCleanupRetries()` 驱动：插件 `ctx.effect` 在加载时启动，立即检查一次，之后每 60 秒检查；只处理已到 `nextRetryAt` 的条目（首次失败 +30 秒，后续按 2 倍退避，封顶 6 小时，attempts 封顶 999）。重试只重复幂等的投影缓存/图片清理，不会再动会话日志或 manifest；成功则从队列移除，失败则递增 attempts 并重排下次时间。没有手动清理入口，用户界面不展示这些后台告警，仅 `console.warn` 留诊断信息。
 7. 最终计数与 warning 通过 `waitForPendingCleanup()`（测试用途）或服务实例的 `lastPurgeCleanup` 读取。后台收尾期间后续 mutation 会排队等待，但 `state()` 仍可立即返回已提交快照。
-8. 崩溃后下一次初始化若看到 purge journal，会继续完成目录删除、manifest 提交、投影缓存清理与仅独占图片清理；若此刻产生 warning，同样转入 cleanup backlog 等待自动重试。
+8. 崩溃后下一次初始化若看到 purge journal：`phase !== "ready"` 的非就绪日志只清日志，不删除任何内容；`phase === "ready"` 才需要先恢复投影缓存 tombstone，恢复失败就拒绝继续，成功后继续完成目录删除、manifest 提交、投影缓存清理与仅独占图片清理。若此刻产生 warning，同样转入 cleanup backlog 等待自动重试。
 
 **早返回不等于图片清理成功**：`purge` 的 HTTP 早结果不包含后台最终计数/警告；用户已在确认框同意永久删除，manifest 提交和目录删除才是不可逆提交点。若后台引用扫描失败，会保守保留图片并记录 warning，不会误删共享对象。
 
-### 卸载时清空
+### 卸载：默认保留
 
-Host 入口监听插件管理器事件，不阻塞管理器的流程：
-
-- `plugin-manager/update-state` 的 `removing` / `restoring` 步骤表示这是 `updateBundle` 内部调用 `removeBundle`。插件为此设置一个只在当前 task 有效的忽略标记（`setTimeout(0)` 自动清除，避免没有后续 remove 的 `restoring` 把标记留到以后），紧接着同一 target 的 remove 操作被跳过，因此插件更新/重载不会清空回收站。
-- 其余 `plugin-manager/operation` 中 `phase === "started"`、`reason === "remove"`、`stage === "remove"` 且 `target` 为本插件名的操作视为卸载开始。入口调用 `startUninstallWipe()`：在启动时捕获 `sessionProjectionCache` 和 `sessionPersistence`（随后插件上下文会被销毁），按现有串行队列对 manifest 中的每个 item 逐条调用 `purge`，并等待其后台清理；重复事件共享同一个 promise。单项失败只记录 `console.warn`，继续处理其他条目。常规清理复用 `purge` 的 journal、投影缓存 tombstone、附件引用扫描、独占图片删除和 `cleanup-backlog` 自动重试语义。
-- 限制：`removeBundle` 的 `started` 事件发出后若卸载操作失败，已经开始或完成的清理不会回滚；通过其他途径直接调用 `updateBundle` 而未传 `requestId` 时不会产生 `update-state`，这种更新无法从操作事件上与卸载区分。只清空回收站 manifest 中的条目；普通工作区文件、原图和其他会话共享的对象仍然不删。
-
-用户升级时应通过插件详情页的「版本 → 更新」入口操作，不要卸载后重装。卸载会清空回收站；若需保留其中的会话，请先在回收站面板里恢复，再卸载。
+- 插件不再监听 `plugin-manager` 事件，也没有 `startUninstallWipe` 入口。卸载、禁用、更新或重载插件都不会自动清空或恢复回收站，也不会触发 `purge`。
+- 回收站数据仍保存在 `<DSH_HOME>/session-recycle/` 中；在同一 profile 重新安装并启用后，manifest 中的条目仍可继续恢复或彻底删除。
+- 如果要在卸载前永久删除，请在回收站面板里主动「彻底删除」或「清空回收站」，并等待后台清理完成。直接删除 `DSH_HOME` 会连同其他 DSH 数据一起移除。
+- 用户升级可以直接走插件详情页的「版本 → 更新」入口；卸载不再触发清理，因此不再需要先恢复会话再卸载。
 
 ## 附件引用格式
 
@@ -143,12 +140,12 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `test/path-guard.test.js`：两层目录边界、symlink、路径越界、哈希对象路径。
 - `test/manifest.test.js`：清单读写、0600 权限、坏清单拒绝、根/成员映射与字段校验、无临时文件残留。
 - `test/attachments.test.js`：zstd/JSONL 读取、结构引用扫描、storages 扫描、独占对象删除的安全条件。
-- `test/service.test.js`：preview/move/restore/purge 全流程、活动判断（含 flush 后重新检查）、事务回滚、workspace 状态、manifest 损坏、扫描 fail-closed、共享图片保留、投影缓存 tombstone、卸载清空（含上下文销毁后的服务捕获）、以及八种崩溃恢复路径和缺失 activity waterfall 的 fail-closed 行为。
-- `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路，以及 `plugin-manager/operation` / `update-state` 的卸载清空与更新屏蔽。
+- `test/service.test.js`：preview/move/restore/purge 全流程、活动判断（含 flush 后重新检查）、事务回滚、workspace 状态、manifest 损坏、扫描 fail-closed、共享图片保留、投影缓存 tombstone、卸载后保留、以及八种崩溃恢复路径和缺失 activity waterfall 的 fail-closed 行为。
+- `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路，以及卸载/更新事件不会清空回收站。
 - `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末页回退、焦点与滚动容器样式）、多选状态/批量恢复/批量彻底删除及成功后保持面板。
 - `test/review-regressions.test.js` 覆盖 journal 故障、会话根目录搬迁、工作区状态、活动复查、投影缓存生命周期与兼容矩阵一致性。
 
-当前基线：127 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线：130 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
 
 ### 多版本真实 DSH smoke
 

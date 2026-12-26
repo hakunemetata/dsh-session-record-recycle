@@ -309,3 +309,88 @@ test("compat workflow：矩阵与脚本一致，PR 并发取消，纯文档改�
   assert.ok(source.includes('paths-ignore:\n      - "**/*.md"\n      - "assets/**"'));
   assert.match(source, /\n  compat-summary:\n    if: always\(\)\n    needs: compat-smoke\n/);
 });
+
+function purgeJournal(world, moved, phase) {
+  const item = structuredClone(
+    world.service.manifest.items.find((candidate) => candidate.id === moved.itemId),
+  );
+  return {
+    version: 1,
+    kind: "purge",
+    phase,
+    root: world.sessionRoot,
+    item,
+    candidates: [],
+  };
+}
+
+test("purge 恢复：只有 preparing 的 journal 时只会清日志，不会删除会话", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const moved = await moveOne(world);
+  await world.service.store.saveJournal(purgeJournal(world, moved, "preparing"));
+
+  const state = await world.newService().state();
+  assert.equal(state.totalItems, 1);
+  assert.equal(await exists(journalPath(world)), false);
+  assert.equal(await exists(path.join(world.service.store.trashDir, moved.itemId)), true);
+});
+
+test("purge 恢复：ready journal 先重建投影缓存保护，保护失败时保留文件与 journal", async (t) => {
+  const world = await createWorld();
+  t.after(() => world.cleanup());
+  const moved = await moveOne(world);
+  await world.service.store.saveJournal(purgeJournal(world, moved, "ready"));
+
+  const savedCache = world.ctx.sessionProjectionCache;
+  delete world.ctx.sessionProjectionCache;
+  const blocked = world.newService();
+  await assert.rejects(blocked.state(), assertRecycleError("projection-cache-protection-unavailable"));
+  assert.equal(await exists(journalPath(world)), true);
+  assert.equal(await exists(path.join(world.service.store.trashDir, moved.itemId)), true);
+
+  world.ctx.sessionProjectionCache = savedCache;
+  const state = await world.newService().state();
+  assert.equal(state.totalItems, 0);
+  assert.equal(await exists(journalPath(world)), false);
+  assert.equal(await exists(path.join(world.service.store.trashDir, moved.itemId)), false);
+});
+
+for (const operation of ["move", "restore"]) {
+  test(`${operation}：manifest 已写盘后 save 抛错时不回滚目录，保留 journal 供恢复`, async (t) => {
+    const world = await createWorld();
+    t.after(() => world.cleanup());
+
+    let moved;
+    if (operation === "restore") moved = await moveOne(world);
+
+    const save = world.service.store.save.bind(world.service.store);
+    let fail = true;
+    world.service.store.save = async (manifest) => {
+      await save(manifest);
+      if (fail) {
+        fail = false;
+        throw new Error("simulated-save-after-write");
+      }
+    };
+
+    if (operation === "move") {
+      await assert.rejects(moveOne(world), /simulated-save-after-write/);
+      moved = { itemId: world.service.manifest.items[0].id };
+    } else {
+      await assert.rejects(world.service.restore(moved.itemId), /simulated-save-after-write/);
+    }
+
+    assert.equal(await exists(journalPath(world)), true);
+    const rootDir = path.join(world.sessionRoot, "project-a", "root");
+    const trashDir = path.join(world.service.store.trashDir, moved.itemId);
+    assert.equal(await exists(rootDir), operation === "restore");
+    assert.equal(await exists(trashDir), true);
+
+    const state = await world.newService().state();
+    assert.equal(state.totalItems, operation === "move" ? 1 : 0);
+    assert.equal(await exists(journalPath(world)), false);
+    assert.equal(await exists(trashDir), operation === "move");
+    assert.equal(await exists(rootDir), operation === "restore");
+  });
+}

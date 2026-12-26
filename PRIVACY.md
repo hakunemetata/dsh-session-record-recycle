@@ -15,9 +15,11 @@ recycle-bin actions the user asked for. Its own state is stored under
 - `cleanup-backlog.json` may record a failed final cleanup that is retried
   later.
 
-Recycled data stays in the bin until you restore it, permanently delete it
-or uninstall the plugin. Uninstalling starts an asynchronous purge of each
-recycled session directory, its projection cache and exclusive DSH image
-copies. A failed purge can leave data on disk. Updating or reloading the plugin does
-not trigger this cleanup. Uninstalling DSH or moving `DSH_HOME` has the same
-data-retention consequences as the rest of DSH.
+Recycled data stays in the bin until you restore it or permanently delete it.
+Uninstalling, disabling, updating, or reloading the plugin does not
+automatically purge the bin. After uninstalling, the records under
+`<DSH_HOME>/session-recycle/` remain for the same profile and can be recovered
+after reinstalling the plugin. To erase them, permanently delete the sessions
+or empty the bin in the UI and let cleanup finish; a failed purge can leave
+data on disk. Removing `DSH_HOME`, uninstalling DSH, or moving the data
+directory has the same data-retention consequences as the rest of DSH.

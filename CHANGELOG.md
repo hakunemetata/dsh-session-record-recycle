@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Uninstalling, disabling, updating, or reloading the plugin no longer clears
+  the recycle bin. The recycle bin is preserved for the same profile and can be
+  recovered after reinstalling. Users explicitly empty or permanently delete
+  entries from the UI instead.
+
+### Fixed
+
+- Establish projection-cache deletion guards before writing the purge journal,
+  and mark the journal `phase: "ready"` only after the guards exist. Recovery
+  of a non-ready journal only clears the log; recovery of a ready journal
+  rebuilds the guards and refuses to delete when they are unavailable.
+- Re-read the manifest after a save failure during move/restore. If the new
+  manifest was already written, do not roll back the directories; keep the
+  journal so the next load can finish the committed operation.
+
 ## [2.0.0] - 2026-12-26
 
 ### Changed
