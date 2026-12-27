@@ -1126,7 +1126,7 @@ window.__ModuleLoader__.load({
             canDelete
               ? h("button", {
                   type: "button",
-                  className: "dsr-btn dsr-btn--primary",
+                  className: "dsr-btn dsr-btn--danger",
                   key: "confirm",
                   "data-dsr-action": "confirm-move",
                   onClick: () => void store.confirmDelete(),
@@ -1704,10 +1704,12 @@ window.__ModuleLoader__.load({
 .dsr-btn { box-sizing: border-box; min-height: 36px; padding: 0 14px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.16)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary, #172033); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }
 .dsr-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); }
 .dsr-btn:disabled, .dsr-x:disabled { opacity: .5; cursor: default; }
-.dsr-btn--primary { border-color: var(--dsw-alias-brand-primary, #155eef); background: var(--dsw-alias-brand-primary, #155eef); color: var(--dsw-alias-label-on-brand, #fff); }
-.dsr-btn--primary:hover:not(:disabled) { background: var(--dsw-alias-brand-primary-hover, #0d4fcc); }
-.dsr-btn--danger { border-color: var(--dsw-alias-state-error-primary, #b42318); background: var(--dsw-alias-state-error-primary, #b42318); color: var(--dsw-alias-label-inverse, #fff); }
-.dsr-btn--danger:hover:not(:disabled) { background: var(--dsw-alias-state-error-primary-hover, #961b12); }
+.dsr-btn--primary { border-color: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #155eef)); background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #155eef)); color: var(--dsw-alias-label-primary-foreground, var(--dsw-alias-label-on-brand, #fff)); }
+.dsr-btn--primary:hover:not(:disabled) { background: var(--dsw-static-neutral-bluish-700, var(--dsw-alias-button-primary-hover, var(--dsw-alias-brand-primary-hover, #0d4fcc))); }
+body[data-ds-dark-theme] .dsr-btn--primary:hover:not(:disabled) { background: var(--dsw-static-neutral-bluish-400, var(--dsw-alias-button-primary-hover, var(--dsw-alias-brand-primary-hover, #0d4fcc))); }
+.dsr-btn--danger { border-color: var(--dsw-alias-state-error-primary, #b42318); background: var(--dsw-alias-state-error-primary, #b42318); color: var(--dsw-alias-label-primary-foreground, #fff); }
+.dsr-btn--danger:hover:not(:disabled) { background: #a00d0d; background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #b42318) 68%, #000); }
+body[data-ds-dark-theme] .dsr-btn--danger:hover:not(:disabled) { background: #f79c9c; background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #b42318) 60%, #fff); }
 .dsr-btn--danger-quiet { border-color: var(--dsw-alias-state-error-secondary, rgba(180,35,24,.3)); color: var(--dsw-alias-label-error, #b42318); }
 .dsr-btn--danger-quiet:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, rgba(180,35,24,.06)); }
 .dsr-btn--small { min-height: 28px; padding: 0 10px; font-size: 12px; line-height: 18px; }

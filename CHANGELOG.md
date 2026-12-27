@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.1.2] - 2026-12-28
+
+### Changed
+
+- Style the「移入回收站」confirmation button as a danger action so it stands
+  out from the neutral Cancel button: the light theme now uses a red fill
+  with a darker red hover, and the dark theme uses a light coral fill with a
+  lighter coral hover.
+- Apply the same theme-aware colors to other danger buttons such as
+  permanent-delete confirmations, fixing their hover feedback and dark-mode
+  text contrast.
+
+### Fixed
+
+- Use DSH's primary-button tokens for primary buttons with per-theme neutral
+  hover steps instead of a hard-coded blue fallback; the default
+  near-black/near-white button no longer turns blue on hover.
+
 ## [2.1.1] - 2026-12-26
 
 ### Changed
