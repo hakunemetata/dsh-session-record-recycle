@@ -176,6 +176,12 @@ export async function createWorld(options = {}) {
     teardownTimeoutMs: 250,
     ...(options.serviceOptions ?? {}),
   };
+  const services = new Set();
+  const createService = (overrides = {}) => {
+    const service = new SessionRecycleService(ctx, { ...serviceOptions, ...overrides });
+    services.add(service);
+    return service;
+  };
   const world = {
     tempRoot,
     dshHome,
@@ -195,14 +201,41 @@ export async function createWorld(options = {}) {
     persistence,
     ctx,
     serviceOptions,
-    service: new SessionRecycleService(ctx, serviceOptions),
+    service: createService(),
 
     async cleanup() {
+      const drains = [];
+      for (const service of services) {
+        try {
+          drains.push(Promise.resolve(service.dispose()));
+        } catch {
+          // Ignore cleanup errors in tests.
+        }
+      }
+      await Promise.allSettled(drains);
       await fsp.rm(tempRoot, { recursive: true, force: true });
     },
 
-    newService() {
-      return new SessionRecycleService(ctx, serviceOptions);
+    newService(overrides = {}) {
+      return createService(overrides);
+    },
+
+    async purgeBatch(ids) {
+      const started = await this.service.purgeBatchPlan({ action: "start", scope: "selected" });
+      await this.service.purgeBatchPlan({ action: "add", planId: started.planId, ids });
+      const plan = await this.service.purgeBatchPlan({ action: "seal", planId: started.planId });
+      return this.service.confirmPurgeBatch(
+        plan.planId,
+        `test-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      );
+    },
+
+    async purgeAll() {
+      const plan = await this.service.purgeBatchPlan({ action: "start", scope: "all" });
+      return this.service.confirmPurgeBatch(
+        plan.planId,
+        `test-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      );
     },
 
     makeLive(sessionId, { activeTurn = false } = {}) {

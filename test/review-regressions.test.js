@@ -138,7 +138,7 @@ test("崩溃恢复：purge 重扫搬迁后的会话目录，保留仍使用的�
   const image = await addImageObject(world);
   const lines = [imageReference(image.hash)];
   const moved = await moveOne(world, { lines });
-  const crashing = crashAfter(world, "purge-after-commit");
+  const crashing = crashAfter(world, "purge-batch-after-manifest");
   await assert.rejects(crashing.purge(moved.itemId), (error) => error.simulatedCrash === true);
 
   world.snapshots.length = 0;
@@ -146,6 +146,7 @@ test("崩溃恢复：purge 重扫搬迁后的会话目录，保留仍使用的�
   await addSession(world, { id: "retained", lines });
   const fresh = world.newService();
   assert.equal((await fresh.state()).totalItems, 0);
+  await fresh.waitForPendingCleanup();
   assert.equal(await exists(image.objectPath), true);
   assert.equal(await exists(journalPath(world)), false);
   assert.deepEqual(fresh.lastPurgeCleanup.warnings, []);
@@ -553,7 +554,7 @@ test("路径边界（正常 purge）：投影缓存与附件父目录被替换�
   assert.ok(cleanup.warnings.length > 0);
   assert.equal(await exists(outsideCacheFile), true);
   assert.equal(await exists(outsideImage), true);
-  const backlog = await world.service.store.loadCleanupBacklog();
+  const backlog = await world.service.store.loadPurgeQueue();
   assert.equal(backlog.entries.length, 1);
   assert.equal(backlog.entries[0].item.id, moved.itemId);
 });
@@ -598,7 +599,7 @@ test("路径边界（崩溃恢复）：purge 恢复时遇到符号链接父目�
   assert.equal(await exists(outsideImage), true);
   assert.equal(await exists(journalPath(world)), false);
   assert.ok(recovered.lastPurgeCleanup.warnings.some((w) => w.startsWith("attachment-delete-failed:")));
-  assert.equal((await recovered.store.loadCleanupBacklog()).entries.length, 1);
+  assert.equal((await recovered.store.loadPurgeQueue()).entries.length, 1);
 });
 
 test("路径边界（后台重试）：重试期间父目录仍为符号链接则保留外部文件和重试队列，恢复真目录后重试成功", async (t) => {
@@ -616,7 +617,7 @@ test("路径边界（后台重试）：重试期间父目录仍为符号链接�
   await world.service.purge(moved.itemId);
   await world.service.waitForPendingCleanup();
   assert.equal(await exists(outsideImage), true);
-  const firstBacklog = await world.service.store.loadCleanupBacklog();
+  const firstBacklog = await world.service.store.loadPurgeQueue();
   assert.equal(firstBacklog.entries.length, 1);
   assert.equal(firstBacklog.entries[0].attempts, 1);
 
@@ -624,7 +625,7 @@ test("路径边界（后台重试）：重试期间父目录仍为符号链接�
   const retryTime = Date.parse(firstBacklog.entries[0].nextRetryAt) + 1000;
   await world.service.retryCleanupBacklog(retryTime);
   assert.equal(await exists(outsideImage), true);
-  const secondBacklog = await world.service.store.loadCleanupBacklog();
+  const secondBacklog = await world.service.store.loadPurgeQueue();
   assert.equal(secondBacklog.entries.length, 1);
   assert.equal(secondBacklog.entries[0].attempts, 2);
 
@@ -634,7 +635,7 @@ test("路径边界（后台重试）：重试期间父目录仍为符号链接�
   const nextRetryTime = Date.parse(secondBacklog.entries[0].nextRetryAt) + 1000;
   await world.service.retryCleanupBacklog(nextRetryTime);
   assert.equal(await exists(image.objectPath), false);
-  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  assert.equal((await world.service.store.loadPurgeQueue()).entries.length, 0);
 });
 
 test("路径边界：DSH_HOME 本身经由符号链接别名访问（如 macOS /var 别名）时可正常 move/restore/purge", async (t) => {
@@ -674,7 +675,7 @@ test("路径边界：DSH_HOME 本身经由符号链接别名访问（如 macOS /
   assert.equal(await exists(cacheFile), false);
 });
 
-test("批量清理：连续 purge 10 条仅扫描保留会话一次，删独占图并保留共享图", async (t) => {
+test("批量清理：一次清空 10 条只做一次保留引用扫描，删独占图并保留共享图", async (t) => {
   const world = await createWorld();
   t.after(() => world.cleanup());
   const shared = await addImageObject(world, "batch-shared");
@@ -698,28 +699,27 @@ test("批量清理：连续 purge 10 条仅扫描保留会话一次，删独占�
     return realRescan(...args);
   };
 
-  for (const id of itemIds) {
-    await world.service.purge(id);
-  }
+  const result = await world.purgeBatch(itemIds);
   const cleanup = await world.service.waitForPendingCleanup();
 
-  assert.equal(rescanCalls, 1, "10 条连续 purge 应合并为 1 次全量引用扫描");
+  assert.equal(result.removedIds.length, 10);
+  assert.equal(rescanCalls, 1, "批量清空应只做 1 次全量保留引用扫描");
   assert.equal(cleanup.removedImageCount, 10);
   assert.deepEqual(cleanup.warnings, []);
   for (const img of exclusives) assert.equal(await exists(img.objectPath), false);
   assert.equal(await exists(shared.objectPath), true);
-  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  assert.equal((await world.service.store.loadPurgeQueue()).entries.length, 0);
 });
 
-test("批量清理：中间条目失败时，成功条目合并清理，失败条目及其引用图片保留", async (t) => {
+test("批量清理：日志损坏条目保留待重试，其他条目正常清理并保护仍被存活会话引用的图片", async (t) => {
   const world = await createWorld();
   t.after(() => world.cleanup());
   const img1 = await addImageObject(world, "partial-1");
-  const imgSharedWithFailed = await addImageObject(world, "partial-shared-failed");
+  const imgShared = await addImageObject(world, "partial-shared-retained");
   const img3 = await addImageObject(world, "partial-3");
-
-  await addSession(world, { id: "s1", lines: [imageReference(img1.hash), imageReference(imgSharedWithFailed.hash)] });
-  await addSession(world, { id: "s2", lines: [imageReference(imgSharedWithFailed.hash)] });
+  await addSession(world, { id: "keep", lines: [imageReference(imgShared.hash)] });
+  await addSession(world, { id: "s1", lines: [imageReference(img1.hash), imageReference(imgShared.hash)] });
+  await addSession(world, { id: "s2", lines: [imageReference(imgShared.hash)] });
   await addSession(world, { id: "s3", lines: [imageReference(img3.hash)] });
 
   const ids = [];
@@ -727,7 +727,6 @@ test("批量清理：中间条目失败时，成功条目合并清理，失败�
     const plan = await world.service.preview(sid);
     ids.push((await world.service.moveToTrash(sid, plan.token)).itemId);
   }
-  // 破坏 s2 在回收站中的日志，使第 2 条 purge 失败
   const s2Log = path.join(world.service.store.trashDir, ids[1], "project-a", "s2", "session.v4.jsonl");
   await fsp.writeFile(s2Log, "{broken\n", "utf8");
 
@@ -738,32 +737,33 @@ test("批量清理：中间条目失败时，成功条目合并清理，失败�
     return realRescan(...args);
   };
 
-  await world.service.purge(ids[0]);
-  await assert.rejects(world.service.purge(ids[1]), assertRecycleError("attachment-reference-scan-failed"));
-  await world.service.purge(ids[2]);
-  const cleanup = await world.service.waitForPendingCleanup();
+  await world.purgeBatch(ids);
+  await world.service.waitForPendingCleanup();
 
-  // s2 仍在回收站且日志损坏，因此扫描剩余回收站会报错并保守保留图片；修好 s2 日志后重试，仅删除 img1 和 img3，保留 s2 引用的共享图
   assert.equal(rescanCalls, 1);
-  assert.ok(cleanup.warnings.some((w) => w.startsWith("attachment-final-rescan-failed:")));
-  assert.equal(await exists(img1.objectPath), true);
-  assert.equal(await exists(imgSharedWithFailed.objectPath), true);
-  assert.equal(await exists(img3.objectPath), true);
-
-  await fsp.writeFile(s2Log, `${imageReference(imgSharedWithFailed.hash)}\n`, "utf8");
-  const backlog = await world.service.store.loadCleanupBacklog();
-  assert.equal(backlog.entries.length, 2);
-  const dueAt = Math.max(...backlog.entries.map((e) => Date.parse(e.nextRetryAt))) + 1000;
-  await world.service.retryCleanupBacklog(dueAt);
-
-  assert.equal(rescanCalls, 2, "批量重试 2 条 backlog 也应合并为 1 次扫描");
   assert.equal(await exists(img1.objectPath), false);
   assert.equal(await exists(img3.objectPath), false);
-  assert.equal(await exists(imgSharedWithFailed.objectPath), true, "仍在回收站中的失败条目引用的图片必须保留");
-  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  assert.equal(await exists(imgShared.objectPath), true);
+  let queue = await world.service.store.loadPurgeQueue();
+  assert.equal(queue.entries.length, 1);
+  assert.equal(queue.entries[0].item.id, ids[1]);
+  assert.equal(queue.entries[0].stage, "pending-dir");
+  assert.equal(queue.entries[0].attempts, 1);
+  assert.ok(queue.entries[0].lastWarnings.some((w) => w.startsWith("attachment-reference-scan-failed:")));
+
+  await fsp.writeFile(s2Log, `${imageReference(imgShared.hash)}\n`, "utf8");
+  const dueAt = Date.parse(queue.entries[0].nextRetryAt) + 1000;
+  await world.service.retryCleanupBacklog(dueAt);
+  await world.service.waitForPendingCleanup();
+
+  assert.equal(rescanCalls, 2);
+  assert.equal(await exists(imgShared.objectPath), true);
+  queue = await world.service.store.loadPurgeQueue();
+  assert.equal(queue.entries.length, 0);
+  assert.equal(await exists(path.join(world.service.store.trashDir, ids[1])), false);
 });
 
-test("批量清理：第 2 条提交后崩溃，重启可恢复第 2 条并由重试队列清理已停靠的第 1 条图片", async (t) => {
+test("批量清理：批量提交在队列落盘后崩溃，重启后隐藏整批并清理独占图片", async (t) => {
   const world = await createWorld();
   t.after(() => world.cleanup());
   const img1 = await addImageObject(world, "crash-batch-1");
@@ -775,33 +775,31 @@ test("批量清理：第 2 条提交后崩溃，重启可恢复第 2 条并由�
 
   const id1 = (await world.service.moveToTrash("b1", (await world.service.preview("b1")).token)).itemId;
   const id2 = (await world.service.moveToTrash("b2", (await world.service.preview("b2")).token)).itemId;
+  const crashing = crashAfter(world, "purge-batch-after-queue");
+  const plan = await crashing.purgeBatchPlan({ action: "start", scope: "all" });
+  assert.equal(plan.itemCount, 2);
+  await assert.rejects(
+    crashing.confirmPurgeBatch(plan.planId, "req-crash-batch"),
+    (error) => error.simulatedCrash === true,
+  );
+  assert.equal(await exists(journalPath(world)), true);
+  const journal = await crashing.store.loadJournal();
+  assert.equal(journal.version, 3);
+  assert.equal(journal.kind, "purge-batch");
+  assert.equal((await crashing.store.load()).items.length, 2);
+  assert.equal((await crashing.store.loadPurgeQueue()).entries.length, 2);
 
-  let stepHit = false;
-  const crashing = new SessionRecycleService(world.ctx, {
-    ...world.serviceOptions,
-    async onStep(step, detail) {
-      if (step === "purge-after-commit" && detail?.itemId === id2) {
-        stepHit = true;
-        const err = new Error("simulated crash on second purge");
-        err.simulatedCrash = true;
-        throw err;
-      }
-    },
-  });
-  await crashing.purge(id1);
-  await assert.rejects(crashing.purge(id2), (err) => err.simulatedCrash === true);
-  assert.equal(stepHit, true);
-  crashing.stopCleanupRetries();
-
-  // 模拟进程重启：新实例加载并执行到期清理队列
   const fresh = world.newService();
-  assert.equal((await fresh.state()).totalItems, 0);
-  await fresh.retryCleanupBacklog(Date.now() + 60_000);
+  const state = await fresh.state();
+  assert.equal(state.totalItems, 0);
+  assert.equal(await exists(journalPath(world)), false);
+  await fresh.waitForPendingCleanup();
   assert.equal(await exists(img1.objectPath), false);
   assert.equal(await exists(img2.objectPath), false);
   assert.equal(await exists(shared.objectPath), true);
-  assert.equal(await exists(journalPath(world)), false);
-  assert.equal((await fresh.store.loadCleanupBacklog()).entries.length, 0);
+  assert.equal(await exists(path.join(fresh.store.trashDir, id1)), false);
+  assert.equal(await exists(path.join(fresh.store.trashDir, id2)), false);
+  assert.equal((await fresh.store.loadPurgeQueue()).entries.length, 0);
 });
 
 test("projection cache：仅在 remove 完成、无在途写入且宽限期满后才回收保护记录", async () => {
@@ -887,7 +885,7 @@ test("路径边界：session-recycle 数据目录本身被替换为符号链接�
   assert.equal(await exists(sentinelJournal), true);
 });
 
-test("后台重试上限：每个会话最多重试 10 次，超限后放弃不再处理且不重现于回收站列表", async (t) => {
+test("后台重试达到上限：条目保留在队列并标记 needs-attention，不静默丢弃", async (t) => {
   const world = await createWorld();
   t.after(() => world.cleanup());
   const image = await addImageObject(world, "max-retry-image");
@@ -902,44 +900,45 @@ test("后台重试上限：每个会话最多重试 10 次，超限后放弃不�
   await world.service.purge(moved.itemId);
   await world.service.waitForPendingCleanup();
 
-  // 初次失败记录 attempts = 1；随后再连续重试 9 次（attempts 2..10），队列仍保留
+  // 初次失败记录 attempts = 1；随后重试直至超过 10 次
   for (let expectedAttempts = 1; expectedAttempts <= 10; expectedAttempts += 1) {
-    const backlog = await world.service.store.loadCleanupBacklog();
-    assert.equal(backlog.entries.length, 1);
-    assert.equal(backlog.entries[0].attempts, expectedAttempts);
+    const queue = await world.service.store.loadPurgeQueue();
+    assert.equal(queue.entries.length, 1);
+    assert.equal(queue.entries[0].attempts, expectedAttempts);
     const state = await world.service.state();
     assert.equal(state.totalItems, 0);
     assert.equal(state.cleanup.status, "retry-pending");
     if (expectedAttempts < 10) {
-      const dueAt = Date.parse(backlog.entries[0].nextRetryAt) + 1000;
+      const dueAt = Date.parse(queue.entries[0].nextRetryAt) + 1000;
       await world.service.retryCleanupBacklog(dueAt);
     }
   }
 
-  // 第 10 次重试（attempts 变为 11 > 10）仍失败：放弃该条目并移出队列，回收站列表仍为空
-  const finalBacklog = await world.service.store.loadCleanupBacklog();
-  const finalDueAt = Date.parse(finalBacklog.entries[0].nextRetryAt) + 1000;
+  const stalledQueue = await world.service.store.loadPurgeQueue();
+  const finalDueAt = Date.parse(stalledQueue.entries[0].nextRetryAt) + 1000;
   await world.service.retryCleanupBacklog(finalDueAt);
 
-  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  const afterQueue = await world.service.store.loadPurgeQueue();
+  assert.equal(afterQueue.entries.length, 1);
+  assert.equal(afterQueue.entries[0].attempts, 11);
+  assert.equal(afterQueue.entries[0].needsAttention, true);
   const afterState = await world.service.state();
   assert.equal(afterState.totalItems, 0);
   assert.equal(afterState.trash.length, 0);
-  assert.notEqual(afterState.cleanup.status, "retry-pending");
+  assert.deepEqual(afterState.cleanup, {
+    status: "needs-attention",
+    pendingCount: 1,
+    stalledCount: 1,
+  });
+  assert.equal(await exists(path.join(outsideAttachments, "v1", "objects", image.hash.slice(0, 2), image.hash)), true);
 
-  // 后续再次触发重试不会再执行扫描或把条目放回队列
-  let rescanCalls = 0;
-  const realRescan = world.service._rescanForRetainedImages.bind(world.service);
-  world.service._rescanForRetainedImages = async (...args) => {
-    rescanCalls += 1;
-    return realRescan(...args);
-  };
-  await world.service.retryCleanupBacklog(finalDueAt + 3600_000);
-  assert.equal(rescanCalls, 0);
-  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  // 继续重试仍保留条目，不会重新出现在回收站列表
+  await world.service.retryCleanupBacklog(Date.parse(afterQueue.entries[0].nextRetryAt) + 3600_000);
+  assert.equal((await world.service.store.loadPurgeQueue()).entries.length, 1);
+  assert.equal((await world.service.state()).totalItems, 0);
 });
 
-test("后台重试上限（批量）：2 条队列同时达到 10 次重试上限后全部放弃且不重现", async (t) => {
+test("后台重试达到上限（批量）：2 条队列均保留并标记 needs-attention，不静默丢弃", async (t) => {
   const world = await createWorld();
   t.after(() => world.cleanup());
   const img1 = await addImageObject(world, "batch-max-1");
@@ -954,19 +953,21 @@ test("后台重试上限（批量）：2 条队列同时达到 10 次重试上�
   await fsp.rename(attachmentsDir, outsideAttachments);
   await fsp.symlink(outsideAttachments, attachmentsDir, "dir");
 
-  await world.service.purge(id1);
-  await world.service.purge(id2);
+  await world.purgeBatch([id1, id2]);
   await world.service.waitForPendingCleanup();
 
   for (let i = 0; i < 10; i += 1) {
-    const backlog = await world.service.store.loadCleanupBacklog();
-    assert.equal(backlog.entries.length, 2);
-    const dueAt = Math.max(...backlog.entries.map((e) => Date.parse(e.nextRetryAt))) + 1000;
+    const queue = await world.service.store.loadPurgeQueue();
+    assert.equal(queue.entries.length, 2);
+    const dueAt = Math.max(...queue.entries.map((entry) => Date.parse(entry.nextRetryAt))) + 1000;
     await world.service.retryCleanupBacklog(dueAt);
   }
 
-  assert.equal((await world.service.store.loadCleanupBacklog()).entries.length, 0);
+  const queue = await world.service.store.loadPurgeQueue();
+  assert.equal(queue.entries.length, 2);
+  assert.equal(queue.entries.every((entry) => entry.needsAttention === true), true);
   const state = await world.service.state();
   assert.equal(state.totalItems, 0);
-  assert.notEqual(state.cleanup.status, "retry-pending");
+  assert.equal(state.cleanup.status, "needs-attention");
+  assert.equal(state.cleanup.stalledCount, 2);
 });

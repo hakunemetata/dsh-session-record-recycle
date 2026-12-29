@@ -129,6 +129,62 @@ window.__ModuleLoader__.load({
       };
     }
 
+    function withoutTrashItems(trash, removedIds) {
+      if (!trash || !Array.isArray(trash.trash)) return trash;
+      const removed = new Set(removedIds ?? []);
+      const items = trash.trash.filter((item) => !removed.has(item.id));
+      return {
+        ...trash,
+        trash: items,
+        totalItems: items.length,
+        totalSessions: items.reduce((sum, item) => sum + (item.sessionCount ?? 0), 0),
+        totalBytes: items.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0),
+      };
+    }
+
+    let requestSequence = 0;
+    function nextRequestId() {
+      requestSequence += 1;
+      return `rq-${Date.now().toString(36)}-${requestSequence}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    function retentionSuffix(item, retentionEnabled) {
+      if (!retentionEnabled || typeof item?.expiresAt !== "string") return "";
+      const expires = Date.parse(item.expiresAt);
+      if (!Number.isFinite(expires)) return "";
+      const remaining = expires - Date.now();
+      if (remaining <= 0) return " · 今日到期";
+      return ` · 剩 ${Math.ceil(remaining / 86400000)} 天`;
+    }
+
+    function ClockIcon({ size = 14 }) {
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 16 16",
+          fill: "none",
+          "aria-hidden": "true",
+          focusable: "false",
+        },
+        h("circle", {
+          cx: 8,
+          cy: 8,
+          r: 6,
+          stroke: "currentColor",
+          strokeWidth: 1.4,
+        }),
+        h("path", {
+          d: "M8 4.6V8l2.2 1.4",
+          stroke: "currentColor",
+          strokeWidth: 1.4,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+        }),
+      );
+    }
+
     function pruneTrashSelection(selected, trash) {
       const available = new Set(
         (Array.isArray(trash?.trash) ? trash.trash : [])
@@ -282,7 +338,7 @@ window.__ModuleLoader__.load({
       canPollCleanup() {
         const { dialog, trash, busy, trashLoading, toastBusy } = this.snapshot;
         return !this.disposed && dialog?.type === "trash" && !busy && !trashLoading && !toastBusy &&
-          ["running", "retry-pending"].includes(trash?.cleanup?.status);
+          ["running", "retry-pending", "needs-attention"].includes(trash?.cleanup?.status);
       }
 
       scheduleCleanupRefresh() {
@@ -306,11 +362,32 @@ window.__ModuleLoader__.load({
         const previous = this.snapshot.trash;
         this.pollingCleanup = true;
         try {
-          const trash = await apiRequest("/state", undefined, AbortSignal.timeout(12000));
+          const status = await apiRequest("/cleanup-status", undefined, AbortSignal.timeout(12000));
           if (this.canPollCleanup() && seq === this.dialogSeq && previous === this.snapshot.trash) {
-            this.emit({ trash: { ...previous, cleanup: trash.cleanup } });
+            if (previous?.revision !== status.revision) {
+              await this.refreshState();
+            } else {
+              this.emit({
+                trash: {
+                  ...previous,
+                  cleanup: status.cleanup,
+                  retention: status.retention ?? previous.retention,
+                },
+              });
+            }
           }
         } catch (error) {
+          if (error?.status === 404) {
+            try {
+              const legacy = await apiRequest("/state", undefined, AbortSignal.timeout(12000));
+              if (this.canPollCleanup() && seq === this.dialogSeq && previous === this.snapshot.trash) {
+                this.emit({ trash: { ...previous, cleanup: legacy.cleanup } });
+                return;
+              }
+            } catch {
+              // Fall through to the unavailable state below.
+            }
+          }
           if (this.canPollCleanup() && seq === this.dialogSeq && previous === this.snapshot.trash) {
             console.warn("[dsh-session-record-recycle] could not refresh cleanup status", error);
             this.emit({ trash: { ...previous, cleanup: { status: "unavailable" } } });
@@ -719,6 +796,28 @@ window.__ModuleLoader__.load({
         });
       }
 
+      async loadPurgePlan(ids, isAll) {
+        if (isAll) {
+          return apiRequest("/purge-batch/plan", { action: "start", scope: "all" });
+        }
+        const started = await apiRequest("/purge-batch/plan", {
+          action: "start",
+          scope: "selected",
+        });
+        const unique = [...new Set(ids)];
+        for (let index = 0; index < unique.length; index += 500) {
+          await apiRequest("/purge-batch/plan", {
+            action: "add",
+            planId: started.planId,
+            ids: unique.slice(index, index + 500),
+          });
+        }
+        return apiRequest("/purge-batch/plan", {
+          action: "seal",
+          planId: started.planId,
+        });
+      }
+
       async confirmPurge() {
         const dialog = this.snapshot.dialog;
         if (!dialog || dialog.type !== "purge" || this.snapshot.busy) return;
@@ -735,6 +834,78 @@ window.__ModuleLoader__.load({
         }
         const seq = this.dialogSeq;
         this.emit({ busy: true, dialogError: null });
+        try {
+          let plan;
+          try {
+            plan = await this.loadPurgePlan(ids, isAll);
+          } catch (error) {
+            if (error?.status === 404 || error?.code === "not-found") {
+              await this.confirmPurgeLegacy(dialog, ids, seq);
+              return;
+            }
+            throw error;
+          }
+          const result = await apiRequest("/purge-batch", {
+            planId: plan.planId,
+            requestId: nextRequestId(),
+          });
+          if (seq !== this.dialogSeq) return;
+          const removedIds = Array.isArray(result.removedIds) ? result.removedIds : ids;
+          const previous = this.snapshot.trash;
+          const nextTrash = withoutTrashItems(previous, removedIds);
+          nextTrash.revision = result.revision;
+          nextTrash.cleanup = result.cleanup ?? previous?.cleanup;
+          this.emit({
+            busy: false,
+            dialog: { type: "trash" },
+            dialogError: null,
+            trash: nextTrash,
+            trashPage: paginateTrash(nextTrash, this.snapshot.trashPage ?? 0).page,
+            trashSelected: (this.snapshot.trashSelected ?? []).filter((id) => !removedIds.includes(id)),
+          });
+          await refreshLists(this.ctx);
+          const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+          if (warnings.length > 0) console.warn("[dsh-session-record-recycle] purge warnings", warnings);
+          const removedSessions = Number.isFinite(result.removedSessions)
+            ? result.removedSessions
+            : ids.reduce((sum, id) => {
+                const item = previous?.trash?.find((candidate) => candidate.id === id);
+                return sum + (item?.sessionCount ?? 1);
+              }, 0);
+          const detailParts = [];
+          if (warnings.length > 0) detailParts.push(`有 ${warnings.length} 条清理警告。`);
+          const cleanup = result.cleanup ?? this.snapshot.trash?.cleanup;
+          if (cleanup?.status === "running" || cleanup?.status === "retry-pending" || cleanup?.status === "needs-attention") {
+            detailParts.push(cleanupStatusText(cleanup));
+          }
+          this.showToast({
+            kind: "success",
+            text: isAll
+              ? `已永久删除 ${removedSessions} 个会话`
+              : isSelected
+                ? `已永久删除选中的 ${removedSessions} 个会话`
+                : "已永久删除会话",
+            detail: detailParts.length > 0 ? detailParts.join(" ") : null,
+            warnings,
+            sticky: warnings.length > 0,
+          });
+        } catch (error) {
+          if (seq !== this.dialogSeq) return;
+          if (error?.code === "purge-outcome-unknown" || error?.status === undefined) {
+            this.emit({
+              busy: false,
+              dialog: { type: "trash" },
+              dialogError: "删除结果待确认，请刷新回收站查看状态。",
+            });
+          } else {
+            this.emit({ busy: false, dialogError: messageOf(error) });
+          }
+        }
+      }
+
+      async confirmPurgeLegacy(dialog, ids, seq) {
+        const isAll = dialog.scope === "all";
+        const isSelected = dialog.scope === "selected";
         let completed = 0;
         let completedSessions = 0;
         let failed = 0;
@@ -785,44 +956,16 @@ window.__ModuleLoader__.load({
           if (completed > 0) await refreshLists(this.ctx);
           return;
         }
-        if (failed > 0 && isAll) {
+        if (failed > 0) {
           this.emit({
             busy: false,
             dialog: { type: "trash" },
-            dialogError: `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败：${lastError}`,
-            trashSelected: [],
+            dialogError: isAll
+              ? `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败：${lastError}`
+              : `已永久删除选中的 ${completedSessions} 个会话，另有 ${failed} 项失败：${lastError}`,
+            trashSelected: isAll ? [] : failedIds,
           });
           await refreshLists(this.ctx);
-          if (warnings.length > 0) {
-            console.warn("[dsh-session-record-recycle] purge warnings", warnings);
-            this.showToast({
-              kind: "error",
-              text: `已永久删除 ${completedSessions} 个会话，另有 ${failed} 项失败`,
-              detail: `有 ${warnings.length} 条清理警告。`,
-              warnings,
-              sticky: true,
-            });
-          }
-          return;
-        }
-        if (failed > 0 && isSelected) {
-          this.emit({
-            busy: false,
-            dialog: { type: "trash" },
-            dialogError: `已永久删除 ${completedSessions} 个选中的会话，另有 ${failed} 项失败：${lastError}`,
-            trashSelected: failedIds,
-          });
-          await refreshLists(this.ctx);
-          if (warnings.length > 0) {
-            console.warn("[dsh-session-record-recycle] purge warnings", warnings);
-            this.showToast({
-              kind: "error",
-              text: `已永久删除选中的 ${completedSessions} 个会话，另有 ${failed} 项失败`,
-              detail: `有 ${warnings.length} 条清理警告。`,
-              warnings,
-              sticky: true,
-            });
-          }
           return;
         }
         this.emit({
@@ -832,11 +975,10 @@ window.__ModuleLoader__.load({
           trashSelected: isSelected ? [] : this.snapshot.trashSelected,
         });
         await refreshLists(this.ctx);
-        if (warnings.length > 0) console.warn("[dsh-session-record-recycle] purge warnings", warnings);
         const detailParts = [];
         if (warnings.length > 0) detailParts.push(`有 ${warnings.length} 条清理警告。`);
         const cleanup = this.snapshot.trash?.cleanup;
-        if (cleanup?.status === "running" || cleanup?.status === "retry-pending") {
+        if (cleanup?.status === "running" || cleanup?.status === "retry-pending" || cleanup?.status === "needs-attention") {
           detailParts.push(cleanupStatusText(cleanup));
         }
         this.showToast({
@@ -850,6 +992,208 @@ window.__ModuleLoader__.load({
           warnings,
           sticky: warnings.length > 0,
         });
+      }
+
+      async requestRetentionChange(rawValue) {
+        if (this.snapshot.busy) return;
+        const retentionDays = rawValue === null || rawValue === "" || rawValue === undefined
+          ? null : Number(rawValue);
+        const retention = this.snapshot.trash?.retention;
+        const current = retention?.retentionDays ?? null;
+        const isInvalidSettings = Boolean(retention?.error) ||
+          (retention?.state === "paused" && retention?.pauseReason === "invalid-settings");
+        if (retentionDays === null) {
+          if (isInvalidSettings) {
+            this.openRetentionReset();
+            return;
+          }
+          if (current === null) return;
+          await this.saveRetention(null, false);
+          return;
+        }
+        const seq = this.dialogSeq;
+        this.emit({ busy: true, dialogError: null });
+        try {
+          const preview = await apiRequest("/settings/preview", { retentionDays });
+          if (seq !== this.dialogSeq || this.disposed) return;
+          if (preview?.recoveryRequired) {
+            const pauseReason = preview.pauseReason ?? retention?.pauseReason ?? null;
+            if (pauseReason === "invalid-settings") {
+              this.emit({
+                busy: false,
+                dialog: {
+                  type: "retention-reset",
+                  warning: preview.warning ?? retention?.warning ?? null,
+                  error: retention?.error ?? null,
+                },
+                dialogError: null,
+              });
+              return;
+            }
+            this.emit({
+              busy: false,
+              dialog: {
+                type: "retention-recover",
+                retentionDays,
+                preview,
+                eventId: preview.pauseEventId ?? retention?.pauseEventId ?? null,
+                pauseReason,
+                warning: preview.warning ?? retention?.warning ?? null,
+              },
+              dialogError: null,
+            });
+            return;
+          }
+          this.emit({
+            busy: false,
+            dialog: { type: "retention", retentionDays, preview },
+            dialogError: null,
+          });
+        } catch (error) {
+          if (seq !== this.dialogSeq || this.disposed) return;
+          this.emit({ busy: false, dialogError: messageOf(error) });
+          if (error?.code === "retention-paused" || error?.code === "invalid-settings") {
+            await this.refreshState();
+          }
+        }
+      }
+
+      openRetentionRecover() {
+        if (this.snapshot.busy) return;
+        const retention = this.snapshot.trash?.retention;
+        if (!retention) return;
+        this.dialogSeq += 1;
+        this.emit({
+          dialog: {
+            type: "retention-recover",
+            retentionDays: retention.retentionDays ?? null,
+            preview: null,
+            eventId: retention.pauseEventId ?? null,
+            pauseReason: retention.pauseReason ?? null,
+            warning: retention.warning ?? null,
+          },
+          dialogError: null,
+          busy: false,
+        });
+      }
+
+      openRetentionReset() {
+        if (this.snapshot.busy) return;
+        const retention = this.snapshot.trash?.retention;
+        this.dialogSeq += 1;
+        this.emit({
+          dialog: {
+            type: "retention-reset",
+            warning: retention?.warning ?? null,
+            error: retention?.error ?? null,
+          },
+          dialogError: null,
+          busy: false,
+        });
+      }
+
+      async confirmRetentionChange() {
+        const dialog = this.snapshot.dialog;
+        if (!dialog || dialog.type !== "retention" || this.snapshot.busy) return;
+        await this.saveRetention(dialog.retentionDays, true);
+      }
+
+      async confirmRetentionRecover() {
+        const dialog = this.snapshot.dialog;
+        if (!dialog || dialog.type !== "retention-recover" || this.snapshot.busy) return;
+        const seq = this.dialogSeq;
+        const body = { action: "recalibrate", eventId: dialog.eventId };
+        if (dialog.retentionDays !== null && dialog.retentionDays !== undefined) {
+          body.retentionDays = dialog.retentionDays;
+        }
+        this.emit({ busy: true, dialogError: null });
+        try {
+          const result = await apiRequest("/retention/recover", body);
+          if (seq !== this.dialogSeq || this.disposed) return;
+          const nextTrash = result?.state ?? this.snapshot.trash;
+          this.emit({
+            busy: false,
+            dialog: { type: "trash" },
+            dialogError: null,
+            trash: nextTrash,
+            trashPage: paginateTrash(nextTrash, this.snapshot.trashPage ?? 0).page,
+            trashSelected: pruneTrashSelection(this.snapshot.trashSelected, nextTrash),
+          });
+          this.showToast({
+            kind: "success",
+            text: "已核对时间并重新计时",
+          });
+        } catch (error) {
+          if (seq !== this.dialogSeq || this.disposed) return;
+          const errorMessage = messageOf(error);
+          if (error?.code === "stale-retention-event") {
+            this.emit({ busy: false, dialog: { type: "trash" }, dialogError: errorMessage });
+            await this.refreshState();
+            return;
+          }
+          this.emit({ busy: false, dialogError: errorMessage });
+        }
+      }
+
+      async confirmRetentionReset() {
+        const dialog = this.snapshot.dialog;
+        if (!dialog || dialog.type !== "retention-reset" || this.snapshot.busy) return;
+        const seq = this.dialogSeq;
+        this.emit({ busy: true, dialogError: null });
+        try {
+          const result = await apiRequest("/retention/recover", { action: "reset-settings" });
+          if (seq !== this.dialogSeq || this.disposed) return;
+          const nextTrash = result?.state ?? this.snapshot.trash;
+          this.emit({
+            busy: false,
+            dialog: { type: "trash" },
+            dialogError: null,
+            trash: nextTrash,
+            trashPage: paginateTrash(nextTrash, this.snapshot.trashPage ?? 0).page,
+            trashSelected: pruneTrashSelection(this.snapshot.trashSelected, nextTrash),
+          });
+          this.showToast({
+            kind: "success",
+            text: "已重置为一直保留",
+          });
+        } catch (error) {
+          if (seq !== this.dialogSeq || this.disposed) return;
+          const errorMessage = messageOf(error);
+          if (error?.code === "stale-retention-event" || error?.code === "settings-valid") {
+            this.emit({ busy: false, dialog: { type: "trash" }, dialogError: errorMessage });
+            await this.refreshState();
+            return;
+          }
+          this.emit({ busy: false, dialogError: errorMessage });
+        }
+      }
+
+      async saveRetention(retentionDays, applyToExisting) {
+        const seq = this.dialogSeq;
+        this.emit({ busy: true, dialogError: null });
+        try {
+          const result = await apiRequest("/settings", { retentionDays, applyToExisting });
+          if (seq !== this.dialogSeq || this.disposed) return;
+          const nextTrash = result?.state ?? this.snapshot.trash;
+          this.emit({
+            busy: false,
+            dialog: { type: "trash" },
+            dialogError: null,
+            trash: nextTrash,
+            trashPage: paginateTrash(nextTrash, this.snapshot.trashPage ?? 0).page,
+            trashSelected: pruneTrashSelection(this.snapshot.trashSelected, nextTrash),
+          });
+        } catch (error) {
+          if (seq !== this.dialogSeq || this.disposed) return;
+          this.emit({
+            busy: false,
+            dialog: { type: "trash" },
+            dialogError: messageOf(error),
+          });
+          if (error?.code === "retention-paused" || error?.code === "invalid-settings") {
+            await this.refreshState();
+          }
+        }
       }
     }
 
@@ -1194,6 +1538,7 @@ window.__ModuleLoader__.load({
       switch (cleanup?.status) {
         case "running": return "正在清理已删除会话的缓存和独占图片…";
         case "retry-pending": return `有 ${cleanup.pendingCount} 项后台清理失败，DSH 会自动重试。`;
+        case "needs-attention": return `有 ${cleanup.stalledCount ?? cleanup.pendingCount} 项清理需要检查，请查看 DSH 日志。`;
         case "complete": return "已删除会话的后台清理已完成。";
         case "unavailable": return "暂时无法确认后台清理状态，可刷新状态或查看 DSH 日志。";
         default: return "";
@@ -1272,6 +1617,32 @@ window.__ModuleLoader__.load({
     function TrashDialog({ snapshot }) {
       const trash = snapshot.trash;
       const cleanupMessage = cleanupStatusText(trash?.cleanup);
+      const retention = trash?.retention;
+      const retentionState = retention?.state ??
+        (retention?.error ? "paused" : retention?.enabled === true ? "active" : "manual");
+      const isInvalidSettings = Boolean(retention?.error) ||
+        (retentionState === "paused" && retention?.pauseReason === "invalid-settings");
+      const isClockPaused = retentionState === "paused" && !isInvalidSettings;
+      const retentionEnabled = retentionState === "active" && retention?.enabled === true;
+      const retentionDays = retention?.retentionDays ?? null;
+      const isolatedCount = Number.isInteger(retention?.isolatedCount) && retention.isolatedCount > 0
+        ? retention.isolatedCount
+        : 0;
+      const retentionOptions = [
+        { value: null, label: "一直保留" },
+        { value: 7, label: "7 天" },
+        { value: 14, label: "14 天" },
+        { value: 30, label: "30 天" },
+      ];
+      const retentionDescription = retentionDays === null
+        ? "会话会一直留在回收站，直到你手动彻底删除。"
+        : `新移入的会话会在 ${retentionDays} 天后自动永久删除；到期后先消失，再在后台释放空间。`;
+      const cleanupStatus = trash?.cleanup?.status;
+      const cleanupTone = cleanupStatus === "running"
+        ? " dsr-status-line--active"
+        : ["retry-pending", "needs-attention", "unavailable"].includes(cleanupStatus)
+          ? " dsr-status-line--warning"
+          : "";
       const items = trash?.trash ?? [];
       const pagination = paginateTrash(trash, snapshot.trashPage ?? 0);
       const selectedIds = new Set(Array.isArray(snapshot.trashSelected) ? snapshot.trashSelected : []);
@@ -1280,6 +1651,10 @@ window.__ModuleLoader__.load({
       const totalItems = trash?.totalItems ?? 0;
       const totalSessions = trash?.totalSessions ?? 0;
       const totalBytes = trash?.totalBytes ?? 0;
+      const summary = trash && items.length > 0
+        ? h("p", { className: "dsr-lead" },
+            `共 ${totalSessions} 个会话，约 ${formatBytes(totalBytes)}。`)
+        : null;
       let content;
       if (!trash && snapshot.trashLoading) {
         content = h("div", { className: "dsr-loading", role: "status" },
@@ -1298,10 +1673,6 @@ window.__ModuleLoader__.load({
         content = h(
           React.Fragment,
           null,
-          h("p", { className: "dsr-lead" },
-            `共 ${totalSessions} 个会话，约 ${formatBytes(totalBytes)}。`),
-          h("p", { className: "dsr-muted dsr-tiny" },
-            "回收站内的会话仍占用空间；彻底删除后才会清理其专属磁盘数据。"),
           h(
             "div",
             { className: "dsr-trash-toolbar", role: "group", "aria-label": "回收站多选操作" },
@@ -1376,7 +1747,7 @@ window.__ModuleLoader__.load({
                   h("div", { className: "dsr-trash-main" },
                     h("h3", { className: "dsr-trash-title", title: item.rootLabel }, item.rootLabel),
                     h("div", { className: "dsr-trash-meta dsr-muted dsr-tiny" },
-                      `${item.sessionCount} 个会话 · 约 ${formatBytes(item.sizeBytes)} · ${formatTime(item.deletedAt)} 删除`),
+                      `${item.sessionCount} 个会话 · 约 ${formatBytes(item.sizeBytes)} · ${formatTime(item.deletedAt)} 删除${retentionSuffix(item, retentionEnabled)}`),
                   ),
                   h("div", { className: "dsr-item-actions" },
                     h("button", {
@@ -1472,12 +1843,313 @@ window.__ModuleLoader__.load({
           snapshot.trashLoading && trash
             ? h("p", { className: "dsr-muted dsr-tiny", role: "status" }, "正在刷新…")
             : null,
-          cleanupMessage ? h("p", { className: "dsr-tip", role: "status" }, cleanupMessage) : null,
+          summary,
+          trash
+            ? h(
+                "section",
+                {
+                  className: "dsr-retention-card",
+                  "aria-labelledby": "dsr-retention-title",
+                },
+                h(
+                  "div",
+                  { className: "dsr-retention-head" },
+                  h(
+                    "span",
+                    { className: "dsr-retention-title-wrap" },
+                    h("span", { className: "dsr-retention-icon" }, h(ClockIcon)),
+                    h("h3", {
+                      id: "dsr-retention-title",
+                      className: "dsr-retention-title",
+                    }, "到期自动清理"),
+                  ),
+                  h(
+                    "div",
+                    {
+                      className: "dsr-retention-options",
+                      role: "radiogroup",
+                      "aria-labelledby": "dsr-retention-title",
+                    },
+                    retentionOptions.map((option) => {
+                      const checked = !isInvalidSettings && retentionDays === option.value;
+                      return h("button", {
+                        key: option.value === null ? "none" : String(option.value),
+                        type: "button",
+                        role: "radio",
+                        "aria-checked": checked,
+                        className: `dsr-retention-option${checked ? " is-selected" : ""}`,
+                        "data-dsr-action": "retention-option",
+                        "data-retention-days": option.value === null ? "null" : String(option.value),
+                        disabled: snapshot.busy,
+                        onClick: () => void store.requestRetentionChange(option.value),
+                      }, option.label);
+                    }),
+                  ),
+                ),
+                h("p", { className: "dsr-retention-desc" }, retentionDescription),
+              )
+            : null,
+          isInvalidSettings
+            ? h(
+                "div",
+                {
+                  className: "dsr-retention-banner",
+                  role: "alert",
+                  "data-dsr-retention-state": "invalid-settings",
+                },
+                h(
+                  "span",
+                  { className: "dsr-retention-banner-text" },
+                  retention?.warning ??
+                    (retention?.error
+                      ? `保留期设置读取失败：${retention.error}`
+                      : "自动清理设置已损坏，已暂停自动清理。"),
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsr-btn dsr-btn--small",
+                    "data-dsr-action": "reset-retention-settings",
+                    onClick: () => store.openRetentionReset(),
+                    disabled: snapshot.busy,
+                  },
+                  "重置为一直保留",
+                ),
+              )
+            : isClockPaused
+              ? h(
+                  "div",
+                  {
+                    className: "dsr-retention-banner",
+                    role: "alert",
+                    "data-dsr-retention-state": "paused",
+                  },
+                  h(
+                    "span",
+                    { className: "dsr-retention-banner-text" },
+                    retention?.warning ?? "检测到系统时间异常，已暂停自动清理。",
+                  ),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dsr-btn dsr-btn--small",
+                      "data-dsr-action": "recalibrate-retention",
+                      onClick: () => store.openRetentionRecover(),
+                      disabled: snapshot.busy,
+                    },
+                    "核对时间并重新计时",
+                  ),
+                )
+              : retention?.warning
+                ? h(
+                    "p",
+                    { className: "dsr-retention-warning", role: "status" },
+                    retention.warning,
+                  )
+                : null,
+          isolatedCount > 0
+            ? h(
+                "p",
+                {
+                  className: "dsr-status-line dsr-status-line--warning",
+                  role: "status",
+                  "data-dsr-notice": "retention-isolated",
+                },
+                `有 ${isolatedCount} 个会话的时间信息异常，已跳过自动清理。`,
+              )
+            : null,
+          cleanupMessage
+            ? h("p", {
+                className: `dsr-status-line${cleanupTone}`,
+                role: "status",
+              }, cleanupMessage)
+            : null,
           content,
           h(
             "div",
             { className: "dsr-tip" },
             "彻底删除前会再次确认；最终清理只删除 DSH 管理的会话数据与其独占图片副本，不删除工作区文件。",
+          ),
+        ),
+      );
+    }
+
+    function RetentionDialog({ dialog, snapshot }) {
+      const days = dialog.retentionDays;
+      const existingCount = dialog.preview?.existingCount ?? 0;
+      const lead = existingCount > 0
+        ? `已有 ${existingCount} 个会话将从此刻起重新计时，${days} 天后自动永久删除。`
+        : `之后移入的会话将在 ${days} 天后自动永久删除。`;
+      const note = existingCount > 0
+        ? "之后移入的会话从移入时开始计时；到期后会先从回收站列表消失，再在后台释放磁盘空间。若 DSH 已关闭，将在下次启动后自动处理，无法恢复。"
+        : "会话从移入时开始计时；到期后会先从回收站列表消失，再在后台释放磁盘空间。若 DSH 已关闭，将在下次启动后自动处理，无法恢复。";
+      return h(
+        DialogFrame,
+        {
+          dialog,
+          snapshot,
+          kicker: "到期自动清理",
+          title: `开启 ${days} 天自动清理？`,
+          descriptionId: "dsr-dialog-description",
+          onEscape: () => store.backToTrash(),
+          actions: [
+            h("button", {
+              type: "button",
+              className: "dsr-btn",
+              key: "cancel",
+              onClick: () => store.backToTrash(),
+              disabled: snapshot.busy,
+            }, "取消"),
+            h("button", {
+              type: "button",
+              className: "dsr-btn dsr-btn--primary",
+              key: "confirm",
+              "data-dsr-action": "confirm-retention",
+              onClick: () => void store.confirmRetentionChange(),
+              disabled: snapshot.busy,
+            }, snapshot.busy ? "正在保存…" : "确认开启"),
+          ],
+        },
+        h(
+          "div",
+          { id: "dsr-dialog-description" },
+          h(
+            "div",
+            { className: "dsr-retention-confirm-box" },
+            h(
+              "span",
+              { className: "dsr-retention-confirm-icon", "aria-hidden": "true" },
+              h(ClockIcon, { size: 18 }),
+            ),
+            h(
+              "div",
+              { className: "dsr-retention-confirm-copy" },
+              h("p", { className: "dsr-retention-confirm-lead" }, lead),
+              h("p", { className: "dsr-muted dsr-note" }, note),
+            ),
+          ),
+        ),
+      );
+    }
+
+    function RetentionRecoverDialog({ dialog, snapshot }) {
+      const days = dialog.retentionDays;
+      const lead = Number.isFinite(days)
+        ? `确认系统时间无误后，将把回收站内已有会话从此刻起重新计时，${days} 天后自动永久删除；本次不会删除任何会话。`
+        : "确认系统时间无误后，将把回收站内已有会话从此刻起重新计时；本次不会删除任何会话。";
+      const note = "之后移入的会话从移入时开始计时；到期后会先从回收站列表消失，再在后台释放磁盘空间。若 DSH 已关闭，将在下次启动后自动处理，无法恢复。";
+      return h(
+        DialogFrame,
+        {
+          dialog,
+          snapshot,
+          kicker: "到期自动清理",
+          title: "核对时间并重新计时？",
+          descriptionId: "dsr-dialog-description",
+          onEscape: () => store.backToTrash(),
+          actions: [
+            h("button", {
+              type: "button",
+              className: "dsr-btn",
+              key: "cancel",
+              onClick: () => store.backToTrash(),
+              disabled: snapshot.busy,
+            }, "取消"),
+            h("button", {
+              type: "button",
+              className: "dsr-btn dsr-btn--primary",
+              key: "confirm",
+              "data-dsr-action": "confirm-retention-recover",
+              onClick: () => void store.confirmRetentionRecover(),
+              disabled: snapshot.busy,
+            }, snapshot.busy ? "正在处理…" : "确认并重新计时"),
+          ],
+        },
+        h(
+          "div",
+          { id: "dsr-dialog-description" },
+          snapshot.dialogError ? h(Alert, null, snapshot.dialogError) : null,
+          dialog.warning
+            ? h("p", { className: "dsr-retention-warning", role: "status" }, dialog.warning)
+            : null,
+          h(
+            "div",
+            { className: "dsr-retention-confirm-box" },
+            h(
+              "span",
+              { className: "dsr-retention-confirm-icon", "aria-hidden": "true" },
+              h(ClockIcon, { size: 18 }),
+            ),
+            h(
+              "div",
+              { className: "dsr-retention-confirm-copy" },
+              h("p", { className: "dsr-retention-confirm-lead" }, lead),
+              h("p", { className: "dsr-muted dsr-note" }, note),
+            ),
+          ),
+        ),
+      );
+    }
+
+    function RetentionResetDialog({ dialog, snapshot }) {
+      return h(
+        DialogFrame,
+        {
+          dialog,
+          snapshot,
+          kicker: "到期自动清理",
+          title: "重置自动清理设置？",
+          descriptionId: "dsr-dialog-description",
+          onEscape: () => store.backToTrash(),
+          actions: [
+            h("button", {
+              type: "button",
+              className: "dsr-btn",
+              key: "cancel",
+              onClick: () => store.backToTrash(),
+              disabled: snapshot.busy,
+            }, "取消"),
+            h("button", {
+              type: "button",
+              className: "dsr-btn dsr-btn--primary",
+              key: "confirm",
+              "data-dsr-action": "confirm-retention-reset",
+              onClick: () => void store.confirmRetentionReset(),
+              disabled: snapshot.busy,
+            }, snapshot.busy ? "正在重置…" : "确认重置"),
+          ],
+        },
+        h(
+          "div",
+          { id: "dsr-dialog-description" },
+          snapshot.dialogError ? h(Alert, null, snapshot.dialogError) : null,
+          dialog.warning
+            ? h("p", { className: "dsr-retention-warning", role: "status" }, dialog.warning)
+            : null,
+          h(
+            "div",
+            { className: "dsr-retention-confirm-box" },
+            h(
+              "span",
+              { className: "dsr-retention-confirm-icon", "aria-hidden": "true" },
+              h(ClockIcon, { size: 18 }),
+            ),
+            h(
+              "div",
+              { className: "dsr-retention-confirm-copy" },
+              h(
+                "p",
+                { className: "dsr-retention-confirm-lead" },
+                "将先备份损坏的设置文件，再重置为“一直保留”并清除已有会话的自动清理期限；本次不会删除任何会话。",
+              ),
+              h(
+                "p",
+                { className: "dsr-muted dsr-note" },
+                "重置后如需自动清理，可重新选择 7、14 或 30 天。",
+              ),
+            ),
           ),
         ),
       );
@@ -1637,6 +2309,12 @@ window.__ModuleLoader__.load({
         dialogView = h(TrashDialog, { snapshot });
       } else if (dialog?.type === "purge") {
         dialogView = h(PurgeDialog, { dialog, snapshot });
+      } else if (dialog?.type === "retention") {
+        dialogView = h(RetentionDialog, { dialog, snapshot });
+      } else if (dialog?.type === "retention-recover") {
+        dialogView = h(RetentionRecoverDialog, { dialog, snapshot });
+      } else if (dialog?.type === "retention-reset") {
+        dialogView = h(RetentionResetDialog, { dialog, snapshot });
       } else if (dialog?.type === "management") {
         dialogView = h(ManagementDialog, { dialog, snapshot });
       }
@@ -1719,6 +2397,30 @@ body[data-ds-dark-theme] .dsr-btn--danger:hover:not(:disabled) { background: #f7
 .dsr-management-option > input { margin-top: 3px; }
 .dsr-option-detail { display: block; }
 .dsr-btn--left { margin-right: auto; }
+.dsr-retention-card { margin: 0 0 12px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 12px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); }
+.dsr-retention-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.dsr-retention-title-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--dsw-alias-label-primary, #172033); }
+.dsr-retention-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--dsw-alias-label-tertiary, #667085); }
+.dsr-retention-title { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
+.dsr-retention-options { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 9px; background: var(--dsw-alias-bg-layer-3, #fff); }
+.dsr-retention-option { appearance: none; box-sizing: border-box; min-height: 24px; padding: 3px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary, #475467); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.dsr-retention-option:hover:not(:disabled):not([aria-checked="true"]) { background: var(--dsw-alias-interactive-bg-hover, rgba(16,24,40,.06)); color: var(--dsw-alias-label-primary, #172033); }
+.dsr-retention-option[aria-checked="true"] { background: var(--dsw-alias-brand-primary-soft, rgba(21,94,239,.10)); color: var(--dsw-alias-brand-primary, #155eef); font-weight: 600; }
+.dsr-retention-option:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #155eef); outline-offset: 1px; }
+.dsr-retention-option:disabled { opacity: .5; cursor: default; }
+.dsr-retention-desc { margin: 8px 0 0; color: var(--dsw-alias-label-tertiary, #667085); font-size: 12px; line-height: 18px; }
+.dsr-retention-warning { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--dsw-alias-state-error-tertiary, rgba(180,35,24,.06)); color: var(--dsw-alias-label-error, #b42318); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.dsr-status-line { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; color: var(--dsw-alias-label-tertiary, #667085); font-size: 12px; line-height: 18px; }
+.dsr-status-line::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
+.dsr-status-line--active { color: var(--dsw-alias-brand-primary, #155eef); }
+.dsr-status-line--warning { color: var(--dsw-alias-label-error, #b42318); }
+.dsr-retention-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; padding: 8px 10px 8px 12px; border: 1px solid var(--dsw-alias-state-error-secondary, rgba(180,35,24,.25)); border-radius: 10px; background: var(--dsw-alias-state-error-tertiary, rgba(180,35,24,.06)); color: var(--dsw-alias-label-error, #b42318); font-size: 12px; line-height: 18px; }
+.dsr-retention-banner-text { min-width: 0; overflow-wrap: anywhere; }
+.dsr-retention-confirm-box { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 0; padding: 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); }
+.dsr-retention-confirm-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; color: var(--dsw-alias-brand-primary, #155eef); }
+.dsr-retention-confirm-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.dsr-retention-confirm-lead { margin: 0; color: var(--dsw-alias-label-primary, #172033); font-size: 13px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.dsr-note { margin: 0; font-size: 12px; line-height: 18px; }
 .dsr-trash-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #475467); }
 .dsr-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
 .dsr-check-input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--dsw-alias-brand-primary, #155eef); cursor: pointer; }
@@ -1736,6 +2438,9 @@ body[data-ds-dark-theme] .dsr-btn--danger:hover:not(:disabled) { background: #f7
 .dsr-trash-meta { line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsr-item-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
 @media (max-width: 430px) {
+  .dsr-retention-head { align-items: stretch; }
+  .dsr-retention-options { display: flex; width: 100%; }
+  .dsr-retention-option { flex: 1 1 0; padding-left: 4px; padding-right: 4px; text-align: center; }
   .dsr-bulk-actions { flex-basis: 100%; justify-content: flex-start; }
   .dsr-item-actions { flex-direction: column; align-items: stretch; gap: 4px; }
   .dsr-item-actions .dsr-btn--small { min-height: 28px; padding: 0 8px; font-size: 12px; }

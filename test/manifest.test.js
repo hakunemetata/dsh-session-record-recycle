@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { ManifestStore } from "../lib/manifest.js";
+import { ManifestStore, defaultSettings } from "../lib/manifest.js";
 import { assertRecycleError } from "./helpers.js";
 
 async function tempDataDir(t) {
@@ -44,9 +44,9 @@ function exampleBacklogEntry(id = "r-cleanup-item", overrides = {}) {
   };
 }
 
-test("ManifestStore：不存在时返回空版本 1 清单", async (t) => {
+test("ManifestStore：不存在时返回空版本 2 清单", async (t) => {
   const store = new ManifestStore(await tempDataDir(t));
-  assert.deepEqual(await store.load(), { version: 1, items: [] });
+  assert.deepEqual(await store.load(), { version: 2, revision: 0, items: [] });
 });
 
 test("ManifestStore：接受旧版及新版 purge journal，保留无法识别的版本或阶段", async (t) => {
@@ -64,6 +64,126 @@ test("ManifestStore：接受旧版及新版 purge journal，保留无法识别�
     await assert.rejects(store.loadJournal(), assertRecycleError("invalid-journal"));
     assert.equal(await fsp.readFile(store.journalPath, "utf8"), text);
   }
+});
+
+test("ManifestStore：接受 v2 manifest 与批量 purge journal，保留可选保留期字段", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  await store.ensureDirs();
+  const item = exampleItem("r-expiring", {
+    expiresAt: "2027-01-04T00:00:00.000Z",
+    retentionPolicyVersion: 2,
+  });
+  const manifest = { version: 2, revision: 3, items: [item] };
+  await store.save(manifest);
+  assert.deepEqual(await store.load(), manifest);
+  const journal = {
+    version: 3,
+    kind: "purge-batch",
+    phase: "ready",
+    commitId: "commit-1",
+    source: "manual",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    items: [item],
+  };
+  await store.saveJournal(journal);
+  assert.deepEqual(await store.loadJournal(), journal);
+  await assert.rejects(
+    store.saveJournal({ ...journal, phase: "preparing" }),
+    assertRecycleError("invalid-journal"),
+  );
+  await assert.rejects(
+    store.saveJournal({ ...journal, source: "other" }),
+    assertRecycleError("invalid-journal"),
+  );
+});
+
+test("ManifestStore：保留异常期限供单条隔离，仍拒绝无效 deletedAt", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const valid = exampleItem("r-valid");
+  await store.save({ version: 2, revision: 1, items: [valid] });
+  const badItems = [
+    { ...valid, expiresAt: "2027-01-04T00:00:00.000Z" },
+    { ...valid, retentionPolicyVersion: 1 },
+    { ...valid, expiresAt: "not-a-date", retentionPolicyVersion: 1 },
+    { ...valid, expiresAt: "2027-01-04T00:00:00.000Z", retentionPolicyVersion: -1 },
+  ];
+  for (const item of badItems) {
+    const manifest = { version: 2, revision: 2, items: [item] };
+    await store.save(manifest);
+    assert.deepEqual(await store.load(), manifest);
+  }
+  await assert.rejects(store.save({ version: 2, revision: 2, items: [{ ...valid, deletedAt: "bad" }] }),
+    assertRecycleError("invalid-manifest"));
+});
+
+test("ManifestStore：purge queue 往返、坏队列与符号链接保护", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const queue = {
+    version: 1,
+    entries: [{
+      commitId: "commit-1",
+      source: "manual",
+      item: exampleItem("r-queue"),
+      stage: "pending-dir",
+      candidates: null,
+      attempts: 0,
+      createdAt: "2026-12-28T00:00:00.000Z",
+      nextRetryAt: "2026-12-28T00:00:00.000Z",
+      lastWarnings: [],
+      needsAttention: false,
+    }],
+  };
+  await store.savePurgeQueue(queue);
+  assert.deepEqual(await store.loadPurgeQueue(), queue);
+  const hash = "b".repeat(64);
+  const cleaned = {
+    ...queue,
+    entries: [{ ...queue.entries[0], stage: "pending-cleanup", candidates: [hash] }],
+  };
+  await store.savePurgeQueue(cleaned);
+  assert.deepEqual(await store.loadPurgeQueue(), cleaned);
+  const invalid = [
+    { version: 2, entries: [] },
+    { version: 1, entries: [{ ...queue.entries[0], stage: "pending-cleanup", candidates: null }] },
+    { version: 1, entries: [{ ...queue.entries[0], stage: "pending-dir", candidates: [] }] },
+    { version: 1, entries: [{ ...queue.entries[0], source: "bad" }] },
+    { version: 1, entries: [{ ...queue.entries[0], candidates: ["bad"] }] },
+    { version: 1, entries: [queue.entries[0], queue.entries[0]] },
+  ];
+  for (const value of invalid) {
+    await assert.rejects(store.savePurgeQueue(value), (error) =>
+      error?.code === "invalid-purge-queue" || error?.code === "invalid-manifest");
+  }
+});
+
+test("ManifestStore：settings 默认值、往返与坏设置拒绝", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  assert.deepEqual(await store.loadSettings(), {
+    version: 1,
+    retentionDays: null,
+    policyVersion: 0,
+    appliedAt: null,
+    clockHighWaterMs: 0,
+  });
+  const settings = {
+    version: 1,
+    retentionDays: 14,
+    policyVersion: 2,
+    appliedAt: "2026-12-28T00:00:00.000Z",
+    clockHighWaterMs: 1798416000000,
+  };
+  await store.saveSettings(settings);
+  assert.deepEqual(await store.loadSettings(), settings);
+  for (const retentionDays of [0, 1, 8, "14", true]) {
+    await assert.rejects(
+      store.saveSettings({ ...settings, retentionDays }),
+      assertRecycleError("invalid-settings"),
+    );
+  }
+  await assert.rejects(
+    store.saveSettings({ ...settings, clockHighWaterMs: -1 }),
+    assertRecycleError("invalid-settings"),
+  );
 });
 
 test("ManifestStore：保存、读取、ensureDirs 往返一致", async (t) => {
@@ -276,4 +396,65 @@ test("ManifestStore：拒绝数据目录或元数据文件本身为符号链接�
   assert.equal(await fsp.readFile(outsideManifest, "utf8"), '{"version":1,"items":[]}');
   assert.equal(await fsp.readFile(outsideJournal, "utf8"), '{"version":1,"kind":"external"}');
   assert.equal(await fsp.readFile(outsideBacklog, "utf8"), '{"version":1,"entries":[]}');
+});
+
+test("ManifestStore：purge queue / settings 为符号链接时拒绝读写", async (t) => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dsh-recycle-manifest-new-symlink-"));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const dshHome = path.join(root, "dsh-home");
+  const dataDir = path.join(dshHome, "session-recycle");
+  const outside = path.join(root, "outside");
+  await fsp.mkdir(dataDir, { recursive: true });
+  await fsp.mkdir(outside, { recursive: true });
+  const outsideQueue = path.join(outside, "purge-queue.json");
+  const outsideSettings = path.join(outside, "settings.json");
+  await fsp.writeFile(outsideQueue, '{"version":1,"entries":[]}', "utf8");
+  await fsp.writeFile(outsideSettings, JSON.stringify(defaultSettings()), "utf8");
+  await fsp.symlink(outsideQueue, path.join(dataDir, "purge-queue.json"));
+  await fsp.symlink(outsideSettings, path.join(dataDir, "settings.json"));
+  const store = new ManifestStore(dataDir, { boundaryRoot: dshHome });
+  await assert.rejects(store.loadPurgeQueue(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(store.savePurgeQueue({ version: 1, entries: [] }), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(store.loadSettings(), assertRecycleError("unsafe-session-path"));
+  await assert.rejects(store.saveSettings(defaultSettings()), assertRecycleError("unsafe-session-path"));
+  assert.equal(await fsp.readFile(outsideQueue, "utf8"), '{"version":1,"entries":[]}');
+  assert.equal(await fsp.readFile(outsideSettings, "utf8"), JSON.stringify(defaultSettings()));
+});
+
+test("ManifestStore：保留期日志校验完整快照、期限与操作，坏日志原样保留", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  const settings = { ...defaultSettings(), policyVersion: 1, retentionDays: 7,
+    appliedAt: "2026-06-01T00:00:00.000Z", clockHighWaterMs: Date.parse("2026-06-01T00:00:00Z") };
+  const item = exampleItem("r-test", { retentionPolicyVersion: 1, expiresAt: "2026-06-08T00:00:00.000Z" });
+  const manifest = { version: 2, revision: 2, items: [item] };
+  const journal = { version: 1, kind: "retention", phase: "ready", operation: "settings",
+    createdAt: settings.appliedAt, commitId: "retention-test", manifest, settings };
+  for (const snapshot of [manifest, null]) {
+    await store.saveJournal({ ...journal, manifest: snapshot });
+    assert.deepEqual(await store.loadJournal(), { ...journal, manifest: snapshot });
+  }
+  for (const patch of [
+    { version: 2 }, { phase: "preparing" }, { commitId: "" }, { operation: "unknown" },
+    { operation: "reset-settings" }, { createdAt: "bad" }, { settings: {} }, { manifest: undefined },
+    { manifest: { ...manifest, revision: -1 } }, { manifest: { ...manifest, items: [{ ...item, members: [] }] } },
+    { manifest: { ...manifest, items: [{ ...item, expiresAt: "2026-06-01T00:00:00Z" }] } },
+    { settings: { ...settings, clockPause: { reason: "bad", eventId: "x" } } },
+  ]) {
+    const raw = JSON.stringify({ ...journal, ...patch });
+    await fsp.writeFile(store.journalPath, raw);
+    await assert.rejects(store.loadJournal(), assertRecycleError("invalid-journal"));
+    assert.equal(await fsp.readFile(store.journalPath, "utf8"), raw);
+  }
+});
+
+test("ManifestStore：坏设置备份拒绝符号链接并保留原件", async (t) => {
+  const store = new ManifestStore(await tempDataDir(t));
+  await store.ensureDirs();
+  await fsp.writeFile(store.settingsPath, "broken");
+  const outside = path.join(path.dirname(store.dataDir), "external");
+  await fsp.writeFile(outside, "keep");
+  await fsp.symlink(outside, path.join(store.dataDir, "settings.corrupt.bak"));
+  await assert.rejects(store.backupCorruptSettings(), assertRecycleError("unsafe-session-path"));
+  assert.equal(await fsp.readFile(store.settingsPath, "utf8"), "broken");
+  assert.equal(await fsp.readFile(outside, "utf8"), "keep");
 });

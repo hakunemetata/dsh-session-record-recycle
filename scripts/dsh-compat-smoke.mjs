@@ -36,9 +36,9 @@ export function usage() {
     "Usage: npm run test:compat -- <dsh-version>",
     "",
     "Runs an isolated, real DSH web-server smoke test: install DSH, install",
-    "this repository's packed plugin into a fresh profile, list a synthetic",
-    "session, preview -> move -> restore -> move -> purge, then verify the",
-    "resulting state and removal of the session directory.",
+    "this repository's packed plugin into a fresh profile, then exercise",
+    "preview -> move -> restore, batch purge via plan/confirm, retention",
+    "settings, legacy /purge, and cleanup of the synthetic session directories.",
     "",
     "Requires Node.js 24.22.3 and pnpm@11.28.5 on PATH.",
     "",
@@ -310,7 +310,7 @@ async function createSessionFixture({ runtimeDir, home, workspace, label }) {
 
 async function waitForCleanup({ api, itemId, dataDir }) {
   const manifestPath = path.join(dataDir, "manifest.json");
-  const backlogPath = path.join(dataDir, "cleanup-backlog.json");
+  const queuePath = path.join(dataDir, "purge-queue.json");
   const journalPath = path.join(dataDir, "journal.json");
   const trashDir = path.join(dataDir, "trash", itemId);
   const deadline = Date.now() + CLEANUP_TIMEOUT_MS;
@@ -318,16 +318,17 @@ async function waitForCleanup({ api, itemId, dataDir }) {
   while (Date.now() < deadline) {
     const state = await api("/state");
     const manifest = await readJsonIfExists(manifestPath);
-    const backlog = await readJsonIfExists(backlogPath);
+    const queue = await readJsonIfExists(queuePath);
     last = {
       totalItems: state.totalItems,
       manifestItems: manifest?.items?.length ?? 0,
-      backlogEntries: backlog?.entries?.length ?? 0,
+      manifestVersion: manifest?.version,
+      queueEntries: queue?.entries?.length ?? 0,
       journalExists: await pathExists(journalPath),
       trashExists: await pathExists(trashDir),
     };
     if (last.totalItems === 0 && last.manifestItems === 0 &&
-        last.backlogEntries === 0 && !last.journalExists && !last.trashExists) {
+        last.queueEntries === 0 && !last.journalExists && !last.trashExists) {
       return last;
     }
     await delay(100);
@@ -431,7 +432,13 @@ async function runSmoke(version) {
       workspace,
       label: "dsh compat smoke",
     });
-    log(`fixture ${fixture.sessionId} (format v${fixture.version})`);
+    const fixture2 = await createSessionFixture({
+      runtimeDir,
+      home,
+      workspace,
+      label: "dsh compat smoke 2",
+    });
+    log(`fixtures ${fixture.sessionId}, ${fixture2.sessionId} (format v${fixture.version})`);
 
     server = spawn(dshBin, ["--profile", "web", "--no-open", "--port", "0"], {
       cwd: runtimeDir,
@@ -488,7 +495,7 @@ async function runSmoke(version) {
     check(await pathExists(fixture.sessionDir), "restore 后原会话目录没有恢复");
     check(!(await pathExists(trashItemDir)), "restore 后回收站条目目录仍然存在");
 
-    log("preview -> move -> purge");
+    log("preview -> move -> batch purge");
     const preview2 = await api("/preview", {
       method: "POST",
       body: { sessionId: fixture.sessionId, sessionLabel: fixture.label },
@@ -498,19 +505,78 @@ async function runSmoke(version) {
       method: "POST",
       body: { sessionId: fixture.sessionId, token: preview2.token, sessionLabel: fixture.label },
     });
-    const purged = await api("/purge", { method: "POST", body: { id: move2.itemId } });
-    const stateAfterPurge = purged.state ?? (await api("/state"));
-    check(stateAfterPurge.totalItems === 0, "purge 后 totalItems 非 0");
+    const planStart = await api("/purge-batch/plan", {
+      method: "POST",
+      body: { action: "start", scope: "selected" },
+    });
+    await api("/purge-batch/plan", {
+      method: "POST",
+      body: { action: "add", planId: planStart.planId, ids: [move2.itemId] },
+    });
+    const plan = await api("/purge-batch/plan", {
+      method: "POST",
+      body: { action: "seal", planId: planStart.planId },
+    });
+    check(plan.sealed === true && plan.itemCount === 1, "批量删除计划未正确冻结");
+    const batch = await api("/purge-batch", {
+      method: "POST",
+      body: { planId: plan.planId, requestId: "compat-batch-1" },
+    });
+    check(batch.removedIds?.includes(move2.itemId), "批量删除没有移除合成会话");
+    const stateAfterBatch = await api("/state");
+    check(stateAfterBatch.totalItems === 0, "批量删除后 totalItems 非 0");
+    const manifestAfterBatch = await readJsonIfExists(
+      path.join(home, "session-recycle", "manifest.json"),
+    );
+    check(manifestAfterBatch?.version === 2, `manifest version=${manifestAfterBatch?.version}`);
     await waitForCleanup({
       api,
       itemId: move2.itemId,
       dataDir: path.join(home, "session-recycle"),
     });
-    check(!(await pathExists(fixture.sessionDir)), "purge 后原会话目录重新出现");
-    check(!(await pathExists(path.join(home, "session-recycle", "journal.json"))), "purge 后 journal 仍存在");
+    check(!(await pathExists(fixture.sessionDir)), "批量 purge 后原会话目录重新出现");
+    check(!(await pathExists(path.join(home, "session-recycle", "journal.json"))), "批量 purge 后 journal 仍存在");
+
+    log("settings + legacy /purge");
+    const settingsPreview = await api("/settings/preview", {
+      method: "POST",
+      body: { retentionDays: 7 },
+    });
+    check(typeof settingsPreview.existingCount === "number", "settings preview 缺少 existingCount");
+    const settings = await api("/settings", {
+      method: "POST",
+      body: { retentionDays: 7, applyToExisting: false },
+    });
+    check(settings.retention?.retentionDays === 7 && settings.retention?.enabled === true,
+      "保留期设置未生效");
+    const preview3 = await api("/preview", {
+      method: "POST",
+      body: { sessionId: fixture2.sessionId, sessionLabel: fixture2.label },
+    });
+    check(preview3.canDelete === true, "第二个合成会话不能删除");
+    const move3 = await api("/move", {
+      method: "POST",
+      body: { sessionId: fixture2.sessionId, token: preview3.token, sessionLabel: fixture2.label },
+    });
+    check(typeof move3.state?.trash?.[0]?.expiresAt === "string", "保留期条目缺少 expiresAt");
+    const legacyPurged = await api("/purge", {
+      method: "POST",
+      body: { id: move3.itemId },
+    });
+    check(legacyPurged.cleanupPending === true && legacyPurged.state?.totalItems === 0,
+      "旧版 /purge 兼容响应不正确");
+    const legacyState = legacyPurged.state ?? (await api("/state"));
+    check(legacyState.totalItems === 0, "旧版 /purge 后 totalItems 非 0");
+    await waitForCleanup({
+      api,
+      itemId: move3.itemId,
+      dataDir: path.join(home, "session-recycle"),
+    });
+    check(!(await pathExists(fixture2.sessionDir)), "旧版 /purge 后原会话目录重新出现");
+    check(!(await pathExists(path.join(home, "session-recycle", "journal.json"))), "旧版 purge 后 journal 仍存在");
 
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-    log(`PASS DSH ${version} — real install/load and preview -> move -> restore -> move -> purge (${seconds}s)`);
+    log(`PASS DSH ${version} — real install/load, restore, batch purge, retention settings, legacy purge (${seconds}s)`);
   } catch (error) {
     console.error(`[compat] FAIL DSH ${version}: ${redactSecrets(error?.stack ?? String(error))}`);
     if (serverLog) console.error(`[compat] dsh web output (tail):\n${redactSecrets(tail(serverLog))}`);
