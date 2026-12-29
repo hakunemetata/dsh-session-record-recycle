@@ -663,15 +663,38 @@ test("undoMove：成功与失败都正确结束 toastBusy；空 id 不请求", a
   assert.equal(store.getSnapshot().toast.detail, "磁盘写入失败");
 });
 
-test("purge：单条成功保留回收站并显示计数；单条失败保留确认框；全部部分失败汇总并回回收站", async (t) => {
+test("purge：新批量接口成功后保留回收站并显示计数；快照过期保留确认框", async (t) => {
   const { plugin } = loadClient();
-  let replies = [
-    { result: { state: EMPTY_STATE, removedImageCount: 2, skippedImageCount: 0, warnings: ["purge-warning"] } },
-    { status: 409, payload: { ok: false, error: "仍有引用", code: "attachment-reference-scan-failed" } },
-    { result: { state: EMPTY_STATE, removedImageCount: 0, skippedImageCount: 0, warnings: [] } },
-    { status: 500, payload: { ok: false, error: "删除失败", code: "purge-failed" } },
-  ];
-  const calls = mockFetch(t, () => replies.shift());
+  let mode = "success";
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/purge-batch/plan") {
+      if (body.action === "start") {
+        return { result: { planId: "p1", scope: body.scope, sealed: false, itemCount: 0, sessionCount: 0, bytes: 0 } };
+      }
+      if (body.action === "add") {
+        return { result: { planId: "p1", scope: "selected", sealed: false, itemCount: (body.ids ?? []).length, sessionCount: 2, bytes: 2048 } };
+      }
+      return { result: { planId: "p1", scope: "selected", sealed: true, itemCount: 1, sessionCount: 2, bytes: 2048 } };
+    }
+    if (route === "/purge-batch") {
+      if (mode === "stale") {
+        return { status: 409, payload: { ok: false, code: "snapshot-stale", error: "回收站内容在确认后发生变化，请重新打开确认框" } };
+      }
+      return {
+        result: {
+          commitId: "c1",
+          removedIds: ["item-1"],
+          removedSessions: 2,
+          removedBytes: 2048,
+          revision: 1,
+          cleanup: { status: "complete" },
+          warnings: ["purge-warning"],
+        },
+      };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
   const { ctx, calls: ctxCalls } = makeCtx();
   const store = new plugin.__testing.RecycleStore(ctx);
   t.after(() => store.dispose());
@@ -681,10 +704,17 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.equal(store.getSnapshot().dialog.type, "purge");
   assert.equal(store.getSnapshot().dialog.scope, "item");
   await store.confirmPurge();
-  assert.deepEqual(calls[0].body, { id: "item-1" });
+  assert.deepEqual(calls[0].body, { action: "start", scope: "selected" });
+  assert.deepEqual(calls[1].body, { action: "add", planId: "p1", ids: ["item-1"] });
+  assert.deepEqual(calls[2].body, { action: "seal", planId: "p1" });
+  assert.equal(apiPath(calls[3].url), "/purge-batch");
+  assert.equal(calls[3].body.planId, "p1");
+  assert.equal(typeof calls[3].body.requestId, "string");
   assert.deepEqual(store.getSnapshot().dialog, { type: "trash" });
   assert.equal(store.getSnapshot().dialogError, null);
   assert.equal(store.getSnapshot().busy, false);
+  assert.equal(store.getSnapshot().trash.totalItems, 0);
+  assert.equal(store.getSnapshot().trash.revision, 1);
   assert.equal(store.getSnapshot().toast.text, "已永久删除会话");
   assert.equal(store.getSnapshot().toast.view, undefined);
   assert.equal(store.getSnapshot().toast.detail, "有 1 条清理警告。");
@@ -692,42 +722,103 @@ test("purge：单条成功保留回收站并显示计数；单条失败保留确
   assert.equal(store.getSnapshot().toast.sticky, true);
   assert.equal(ctxCalls.refreshSessions, 1);
 
-  const two = {
-    ...STATE_WITH_ITEM,
-    trash: [ITEM, { ...ITEM, id: "item-2", rootId: "root2", rootLabel: "另一个" }],
-    totalItems: 2,
-    totalSessions: 4,
-  };
-  store.emit({ trash: two, toast: null, dialog: { type: "trash" } });
-  store.askPurgeAll();
-  await store.confirmPurge();
-  assert.equal(store.getSnapshot().dialog.type, "trash");
-  assert.equal(
-    store.getSnapshot().dialogError,
-    "已永久删除 2 个会话，另有 1 项失败：仍有引用",
-  );
-  assert.equal(store.getSnapshot().busy, false);
-
+  mode = "stale";
   store.emit({ trash: STATE_WITH_ITEM, toast: null, dialog: { type: "trash" } });
   store.askPurge("item-1");
   await store.confirmPurge();
   assert.equal(store.getSnapshot().dialog.type, "purge");
-  assert.equal(store.getSnapshot().dialogError, "删除失败");
+  assert.equal(store.getSnapshot().busy, false);
+  assert.equal("回收站内容在确认后发生变化，请重新打开确认框", store.getSnapshot().dialogError);
+});
+
+test("批量永久删除：新接口不存在时回退旧逐条流程并汇总部分失败", async (t) => {
+  const { plugin } = loadClient();
+  const ids = ["i1", "i2", "i3"];
+  const items = ids.map((id, index) => ({
+    ...ITEM,
+    id,
+    rootId: `root-${id}`,
+    rootLabel: `会话 ${id}`,
+    deletedAt: new Date(Date.UTC(2026, 11, 20, 0, index)).toISOString(),
+  }));
+  const stateOf = (list) => ({
+    trash: list,
+    totalItems: list.length,
+    totalSessions: list.length * 2,
+    totalBytes: list.length * 2048,
+  });
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/purge-batch/plan") {
+      return { status: 404, payload: { ok: false, code: "not-found", error: "接口不存在" } };
+    }
+    if (route === "/purge") {
+      if (body.id === "i1") return { result: { state: stateOf(items.slice(1)), warnings: [] } };
+      if (body.id === "i2") return { status: 409, payload: { ok: false, error: "仍有引用" } };
+      return { result: { state: stateOf([items[1]]), warnings: [] } };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
+  const { ctx } = makeCtx();
+  const store = new plugin.__testing.RecycleStore(ctx);
+  t.after(() => store.dispose());
+  store.emit({ dialog: { type: "trash" }, trash: stateOf(items), trashSelected: ids.slice() });
+  store.askPurgeSelected();
+  await store.confirmPurge();
+  assert.deepEqual(
+    calls.filter((call) => apiPath(call.url) === "/purge").map((call) => call.body.id),
+    ids,
+  );
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().dialogError, "已永久删除选中的 4 个会话，另有 1 项失败：仍有引用");
+  assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
   assert.equal(store.getSnapshot().busy, false);
 });
 
 test("回收站清理状态：从清理中、待重试到完成，退出面板时停止查询", async (t) => {
   const { plugin } = loadClient();
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const running = { ...EMPTY_STATE, cleanup: { status: "running" } };
-  const waiting = { ...EMPTY_STATE, cleanup: { status: "retry-pending", pendingCount: 2 } };
-  const complete = { ...EMPTY_STATE, cleanup: { status: "complete" } };
-  const responses = [STATE_WITH_ITEM, running, waiting, complete];
-  const calls = mockFetch(t, ({ url }) => {
-    const result = responses.shift();
-    if (apiPath(url) === "/purge") return { result: { state: result, cleanupPending: true } };
-    assert.equal(apiPath(url), "/state");
-    return { result };
+  const retention = { state: "manual", retentionDays: null, enabled: false, policyVersion: 0 };
+  const initial = {
+    ...STATE_WITH_ITEM,
+    revision: 1,
+    cleanup: { status: "idle" },
+    retention,
+  };
+  const waiting = {
+    cleanup: { status: "retry-pending", pendingCount: 2, nextRetryAt: "2026-12-28T00:00:00.000Z" },
+    revision: 1,
+    totalItems: 0,
+    totalSessions: 0,
+    totalBytes: 0,
+    retention,
+  };
+  const complete = { ...waiting, cleanup: { status: "complete" } };
+  let statusCalls = 0;
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/state") return { result: initial };
+    if (route === "/purge-batch/plan") {
+      assert.deepEqual(body, { action: "start", scope: "all" });
+      return { result: { planId: "p1", scope: "all", sealed: true, itemCount: 1, sessionCount: 2, bytes: 2048 } };
+    }
+    if (route === "/purge-batch") {
+      assert.equal(body.planId, "p1");
+      return {
+        result: {
+          removedIds: [ITEM.id],
+          removedSessions: 2,
+          removedBytes: 2048,
+          revision: 1,
+          cleanup: { status: "running", pendingCount: 1 },
+        },
+      };
+    }
+    if (route === "/cleanup-status") {
+      statusCalls += 1;
+      return { result: statusCalls === 1 ? waiting : complete };
+    }
+    throw new Error(`unexpected route ${route}`);
   });
   const { ctx } = makeCtx();
   ctx.slots = { inject() {} };
@@ -735,7 +826,7 @@ test("回收站清理状态：从清理中、待重试到完成，退出面板�
   const store = plugin.__testing.getStore();
   t.after(() => store.dispose());
   await flush();
-  store.askPurge(ITEM.id);
+  store.askPurgeAll();
   await store.confirmPurge();
   const overlayText = () => textOf(plugin.__testing.OverlayRoot());
   assert.match(overlayText(), /正在清理已删除会话的缓存和独占图片/);
@@ -747,33 +838,48 @@ test("回收站清理状态：从清理中、待重试到完成，退出面板�
   t.mock.timers.tick(15000);
   await flush();
   assert.match(overlayText(), /已删除会话的后台清理已完成/);
-  assert.equal(calls.length, 4);
-
-  store.emit({ trash: running });
+  const callsBeforeClose = calls.length;
+  store.emit({ trash: { ...store.getSnapshot().trash, cleanup: { status: "running" } } });
   store.closeDialog();
   t.mock.timers.tick(15000);
-  assert.equal(calls.length, 4);
+  await flush();
+  assert.equal(calls.length, callsBeforeClose);
 });
 
 test("批量永久删除：结果待确认时暂停批次并提示刷新", async (t) => {
   const { plugin } = loadClient();
-  const calls = mockFetch(t, () => ({
-    status: 500,
-    payload: { ok: false, code: "purge-outcome-unknown", error: "请刷新回收站" },
-  }));
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/purge-batch/plan") {
+      assert.deepEqual(body, { action: "start", scope: "all" });
+      return { result: { planId: "p1", scope: "all", sealed: true, itemCount: 2, sessionCount: 4, bytes: 4096 } };
+    }
+    if (route === "/purge-batch") {
+      assert.equal(body.planId, "p1");
+      return { status: 500, payload: { ok: false, code: "purge-outcome-unknown", error: "请刷新回收站" } };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
   const { ctx } = makeCtx();
   const store = new plugin.__testing.RecycleStore(ctx);
   t.after(() => store.dispose());
   store.emit({
     dialog: { type: "trash" },
-    trash: { ...STATE_WITH_ITEM, trash: [ITEM, { ...ITEM, id: "item-2" }], totalItems: 2 },
+    trash: {
+      ...STATE_WITH_ITEM,
+      trash: [ITEM, { ...ITEM, id: "item-2" }],
+      totalItems: 2,
+      revision: 1,
+    },
   });
   store.askPurgeAll();
   await store.confirmPurge();
-  assert.deepEqual(calls.map((call) => call.body), [{ id: ITEM.id }]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].body, { action: "start", scope: "all" });
+  assert.equal(calls[1].body.planId, "p1");
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.equal(store.getSnapshot().busy, false);
-  assert.equal(store.getSnapshot().dialogError, "有一项删除结果待确认，请刷新回收站查看状态。");
+  assert.equal(store.getSnapshot().dialogError, "删除结果待确认，请刷新回收站查看状态。");
 });
 
 test("回收站多选状态：逐项/本页全选/取消/关闭重置及清理失效选择", async (t) => {
@@ -886,7 +992,7 @@ test("回收站多选恢复：逐个恢复，成功项移出选择，失败项�
   assert.deepEqual(store.getSnapshot().toast.warnings, ["恢复警告"]);
 });
 
-test("回收站多选彻底删除：成功后保留弹窗并清选择；部分失败保留失败项及选择", async (t) => {
+test("回收站多选彻底删除：成功后保留弹窗并清选择；快照过期保留确认框", async (t) => {
   const { plugin } = loadClient();
   const ids = ["i1", "i2", "i3"];
   const items = ids.map((id, index) => ({
@@ -894,23 +1000,43 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
     id,
     rootId: `root-${id}`,
     rootLabel: `会话 ${id}`,
+    sessionCount: 2,
     deletedAt: new Date(Date.UTC(2026, 11, 20, 0, index)).toISOString(),
   }));
   const stateOf = (list) => ({
     trash: list,
     totalItems: list.length,
-    totalSessions: list.length,
+    totalSessions: list.length * 2,
     totalBytes: list.length * 2048,
+    revision: 1,
   });
-  let call = 0;
+  let stale = false;
   const calls = mockFetch(t, ({ url, body }) => {
-    assert.equal(apiPath(url), "/purge");
-    call += 1;
-    assert.equal(body.id, call === 4 ? "i2" : ids[call - 1]);
-    if (call === 1) return { result: { state: stateOf(items.slice(1)), removedImageCount: 2, warnings: ["清理警告"] } };
-    if (call === 2) return { status: 409, payload: { ok: false, error: "仍有引用" } };
-    if (call === 3) return { result: { state: stateOf([items[1]]), removedImageCount: 0, warnings: [] } };
-    return { result: { state: EMPTY_STATE, removedImageCount: 1, warnings: [] } };
+    const route = apiPath(url);
+    if (route === "/purge-batch/plan") {
+      if (body.action === "start") {
+        return { result: { planId: "p1", scope: "selected", sealed: false, itemCount: 0, sessionCount: 0, bytes: 0 } };
+      }
+      if (body.action === "add") {
+        return { result: { planId: "p1", scope: "selected", sealed: false, itemCount: body.ids.length, sessionCount: body.ids.length * 2, bytes: body.ids.length * 2048 } };
+      }
+      return { result: { planId: "p1", scope: "selected", sealed: true, itemCount: ids.length, sessionCount: ids.length * 2, bytes: ids.length * 2048 } };
+    }
+    if (route === "/purge-batch") {
+      if (stale) {
+        return { status: 409, payload: { ok: false, code: "snapshot-stale", error: "回收站内容在确认后发生变化，请重新打开确认框" } };
+      }
+      return {
+        result: {
+          removedIds: ids,
+          removedSessions: ids.length * 2,
+          removedBytes: ids.length * 2048,
+          revision: 1,
+          cleanup: { status: "complete" },
+        },
+      };
+    }
+    throw new Error(`unexpected route ${route}`);
   });
   const { ctx } = makeCtx();
   const store = new plugin.__testing.RecycleStore(ctx);
@@ -921,22 +1047,25 @@ test("回收站多选彻底删除：成功后保留弹窗并清选择；部分�
   assert.equal(store.getSnapshot().dialog.scope, "selected");
   assert.equal(store.getSnapshot().dialog.items.length, 3);
   await store.confirmPurge();
-  assert.deepEqual(calls.map((item) => item.body), [{ id: "i1" }, { id: "i2" }, { id: "i3" }]);
-  assert.equal(store.getSnapshot().dialog.type, "trash");
-  assert.match(
-    store.getSnapshot().dialogError,
-    /已永久删除 4 个选中的会话，另有 1 项失败：仍有引用/,
-  );
-  assert.deepEqual(store.getSnapshot().trashSelected, ["i2"]);
-  assert.equal(store.getSnapshot().busy, false);
-
-  store.askPurgeSelected();
-  await store.confirmPurge();
+  assert.deepEqual(calls[0].body, { action: "start", scope: "selected" });
+  assert.deepEqual(calls[1].body, { action: "add", planId: "p1", ids });
+  assert.deepEqual(calls[2].body, { action: "seal", planId: "p1" });
+  assert.equal(calls[3].body.planId, "p1");
   assert.equal(store.getSnapshot().dialog.type, "trash");
   assert.equal(store.getSnapshot().dialogError, null);
   assert.deepEqual(store.getSnapshot().trashSelected, []);
-  assert.equal(store.getSnapshot().toast.text, "已永久删除选中的 2 个会话");
+  assert.equal(store.getSnapshot().trash.totalItems, 0);
+  assert.equal(store.getSnapshot().toast.text, "已永久删除选中的 6 个会话");
   assert.equal(store.getSnapshot().toast.detail, null);
+  assert.equal(store.getSnapshot().busy, false);
+
+  stale = true;
+  store.emit({ dialog: { type: "trash" }, trash: stateOf(items), trashSelected: ids.slice(), toast: null });
+  store.askPurgeSelected();
+  await store.confirmPurge();
+  assert.equal(store.getSnapshot().dialog.type, "purge");
+  assert.equal(store.getSnapshot().dialogError, "回收站内容在确认后发生变化，请重新打开确认框");
+  assert.deepEqual(store.getSnapshot().trashSelected, ids);
   assert.equal(store.getSnapshot().busy, false);
 });
 
@@ -1406,4 +1535,563 @@ test("卸载后迟到的消息不会重新启动 toast 定时器", async (t) => 
   assert.equal(store.toastTimer, null);
   store.showToast({ text: "迟到的结果" });
   assert.equal(store.toastTimer, null);
+});
+
+test("到期自动清理 UI：分段选项、剩余天数、开启确认离线提示、每次确认重置与无 pending 按钮", async (t) => {
+  const { plugin } = loadClient();
+  const expiresAt = new Date(Date.now() + 1.5 * 86400000).toISOString();
+  const retention = { state: "active", retentionDays: 7, enabled: true, policyVersion: 1 };
+  const baseItem = { ...ITEM, expiresAt };
+  const state = {
+    trash: [baseItem],
+    totalItems: 1,
+    totalSessions: 2,
+    totalBytes: 2048,
+    revision: 1,
+    retention,
+    cleanup: { status: "idle" },
+  };
+  let existingCount = 0;
+  const settingsBodies = [];
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/state") return { result: state };
+    if (route === "/settings/preview") {
+      return {
+        result: {
+          retentionDays: body.retentionDays,
+          existingCount,
+          alreadyOverdueCount: 0,
+          recoveryRequired: false,
+        },
+      };
+    }
+    if (route === "/settings") {
+      settingsBodies.push(body);
+      const nextRetention = {
+        state: body.retentionDays === null ? "manual" : "active",
+        retentionDays: body.retentionDays,
+        enabled: body.retentionDays !== null,
+        policyVersion: 2,
+      };
+      return {
+        result: {
+          retention: nextRetention,
+          state: {
+            ...state,
+            trash: body.retentionDays === null
+              ? [{ ...ITEM }]
+              : [baseItem],
+            retention: nextRetention,
+          },
+        },
+      };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
+  const { ctx } = makeCtx();
+  ctx.slots = { inject() {} };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  await store.openTrash();
+
+  assert.equal(store.confirmPendingRetentionExpiry, undefined);
+
+  const overlay = () => plugin.__testing.OverlayRoot();
+  const rendered = textOf(overlay());
+  assert.match(rendered, /到期自动清理/);
+  assert.match(rendered, /一直保留/);
+  assert.match(rendered, /7 天/);
+  assert.match(rendered, /14 天/);
+  assert.match(rendered, /30 天/);
+  assert.match(rendered, /新移入的会话会在 7 天后自动永久删除/);
+  assert.match(rendered, /剩 [12] 天|今日到期/);
+  assert.doesNotMatch(rendered, /仅手动删除|最多保留/);
+  assert.doesNotMatch(rendered, /回收站内的会话仍占用空间/);
+  const selected7 = findNode(
+    overlay(),
+    (node) => node.props?.["data-dsr-action"] === "retention-option" &&
+      node.props?.["data-retention-days"] === "7",
+  );
+  assert.equal(selected7.props["aria-checked"], true);
+  const selectedNever = findNode(
+    overlay(),
+    (node) => node.props?.["data-dsr-action"] === "retention-option" &&
+      node.props?.["data-retention-days"] === "null",
+  );
+  assert.equal(selectedNever.props["aria-checked"], false);
+
+  store.emit({
+    trash: {
+      ...state,
+      retention: { state: "manual", retentionDays: null, enabled: false, policyVersion: 0 },
+    },
+  });
+  const keepText = textOf(overlay());
+  assert.match(keepText, /会话会一直留在回收站，直到你手动彻底删除/);
+  const selectedKeep = findNode(
+    overlay(),
+    (node) => node.props?.["data-dsr-action"] === "retention-option" &&
+      node.props?.["data-retention-days"] === "null",
+  );
+  assert.equal(selectedKeep.props["aria-checked"], true);
+
+  // 「一直保留」已是当前项时不重复发请求
+  await store.requestRetentionChange(null);
+  assert.equal(settingsBodies.length, 0);
+
+  // 选择 7/14/30 天总是弹确认框；空回收站也须说明离线后果，确认后才保存
+  existingCount = 0;
+  await store.requestRetentionChange(14);
+  assert.equal(store.getSnapshot().dialog.type, "retention");
+  const emptyDialogText = textOf(overlay());
+  assert.match(emptyDialogText, /开启 14 天自动清理？/);
+  assert.match(emptyDialogText, /之后移入的会话将在 14 天后自动永久删除。/);
+  assert.match(
+    emptyDialogText,
+    /会话从移入时开始计时；到期后会先从回收站列表消失，再在后台释放磁盘空间。若 DSH 已关闭，将在下次启动后自动处理，无法恢复。/,
+  );
+  assert.doesNotMatch(emptyDialogText, /仅新移入的会话|包括已有会话/);
+  assert.equal(settingsBodies.length, 0);
+  await store.confirmRetentionChange();
+  assert.deepEqual(settingsBodies[0], { retentionDays: 14, applyToExisting: true });
+  assert.equal(store.getSnapshot().trash.retention.retentionDays, 14);
+  assert.equal(store.getSnapshot().trash.retention.state, "active");
+
+  existingCount = 2;
+  await store.requestRetentionChange(7);
+  assert.equal(store.getSnapshot().dialog.type, "retention");
+  const dialogText = textOf(overlay());
+  assert.match(dialogText, /开启 7 天自动清理？/);
+  assert.match(dialogText, /已有 2 个会话将从此刻起重新计时，7 天后自动永久删除。/);
+  assert.match(
+    dialogText,
+    /之后移入的会话从移入时开始计时；到期后会先从回收站列表消失，再在后台释放磁盘空间。若 DSH 已关闭，将在下次启动后自动处理，无法恢复。/,
+  );
+  assert.doesNotMatch(dialogText, /仅新移入的会话|包括已有会话|retention-apply/);
+  assert.equal(findNode(overlay(), (node) => node.props?.["data-dsr-action"] === "retention-apply-new"), null);
+  await store.confirmRetentionChange();
+  assert.deepEqual(settingsBodies[1], { retentionDays: 7, applyToExisting: true });
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+
+  // 取消不做任何修改
+  await store.requestRetentionChange(30);
+  assert.equal(store.getSnapshot().dialog.type, "retention");
+  assert.match(textOf(overlay()), /已有 2 个会话将从此刻起重新计时，30 天后自动永久删除。/);
+  store.backToTrash();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(settingsBodies.length, 2);
+  assert.equal(store.getSnapshot().trash.retention.retentionDays, 7);
+
+  // 一直保留 → x 天 → 一直保留 → x 天，每次确认都重新计时（applyToExisting 始终为 true）
+  await store.requestRetentionChange(null);
+  assert.deepEqual(settingsBodies[2], { retentionDays: null, applyToExisting: false });
+  assert.equal(store.getSnapshot().trash.retention.retentionDays, null);
+  assert.equal(store.getSnapshot().trash.retention.state, "manual");
+  assert.equal(store.getSnapshot().trash.trash[0].expiresAt, undefined);
+  await store.requestRetentionChange(7);
+  assert.equal(store.getSnapshot().dialog.type, "retention");
+  assert.match(textOf(overlay()), /已有 2 个会话将从此刻起重新计时，7 天后自动永久删除。/);
+  await store.confirmRetentionChange();
+  assert.deepEqual(settingsBodies[3], { retentionDays: 7, applyToExisting: true });
+  // 重复选择当前 7 天也会重新确认并让所有会话从此刻重新计时
+  await store.requestRetentionChange(7);
+  assert.equal(store.getSnapshot().dialog.type, "retention");
+  await store.confirmRetentionChange();
+  assert.deepEqual(settingsBodies[4], { retentionDays: 7, applyToExisting: true });
+
+  store.emit({
+    trash: {
+      ...state,
+      cleanup: { status: "needs-attention", pendingCount: 2, stalledCount: 1 },
+    },
+  });
+  assert.match(textOf(overlay()), /有 1 项清理需要检查/);
+
+  // 即便快照带旧 pendingExpiredCount 字段也不再展示待确认提示或按钮，且绝不请求 /retention/confirm-expired
+  store.emit({
+    trash: {
+      ...state,
+      retention: { ...retention, pendingExpiredCount: 3 },
+    },
+  });
+  const withoutPendingTree = overlay();
+  assert.doesNotMatch(textOf(withoutPendingTree), /已超过保留期/);
+  assert.equal(
+    findNode(withoutPendingTree, (node) => node.props?.["data-dsr-action"] === "confirm-expired-retention"),
+    null,
+  );
+  assert.equal(
+    calls.some((call) => apiPath(call.url) === "/retention/confirm-expired"),
+    false,
+  );
+});
+
+test("到期自动清理：时钟暂停显示告警与校准入口，取消不发请求，确认调用 recalibrate 并处理过期事件", async (t) => {
+  const { plugin } = loadClient();
+  const pausedState = {
+    trash: [ITEM],
+    totalItems: 1,
+    totalSessions: 2,
+    totalBytes: 2048,
+    revision: 2,
+    retention: {
+      state: "paused",
+      retentionDays: 7,
+      enabled: true,
+      policyVersion: 1,
+      pauseReason: "clock-rollback",
+      pauseEventId: "evt-rollback-1",
+      warning: "检测到系统时间回拨超过 10 分钟，已暂停自动清理。",
+      isolatedCount: 2,
+    },
+    cleanup: { status: "idle" },
+  };
+  const refreshedPausedState = {
+    ...pausedState,
+    revision: 3,
+    retention: {
+      ...pausedState.retention,
+      pauseEventId: "evt-rollback-2",
+    },
+  };
+  const recoveredState = {
+    ...pausedState,
+    revision: 4,
+    trash: [{ ...ITEM, expiresAt: new Date(Date.now() + 7 * 86400000).toISOString() }],
+    retention: {
+      state: "active",
+      retentionDays: 7,
+      enabled: true,
+      policyVersion: 2,
+    },
+  };
+  let stateToReturn = pausedState;
+  let recoverMode = "success";
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/state") return { result: stateToReturn };
+    if (route === "/settings/preview") {
+      return {
+        result: {
+          retentionDays: body.retentionDays,
+          existingCount: 1,
+          alreadyOverdueCount: 0,
+          recoveryRequired: true,
+          pauseReason: "clock-rollback",
+          pauseEventId: stateToReturn.retention.pauseEventId,
+          warning: pausedState.retention.warning,
+        },
+      };
+    }
+    if (route === "/retention/recover") {
+      if (recoverMode === "stale") {
+        return {
+          status: 409,
+          payload: { ok: false, code: "stale-retention-event", error: "暂停状态已更新，请刷新后重试" },
+        };
+      }
+      if (recoverMode === "fail") {
+        return {
+          status: 409,
+          payload: { ok: false, code: "invalid-time", error: "当前系统时间仍异常" },
+        };
+      }
+      return {
+        result: {
+          action: "recalibrate",
+          zeroDeleted: true,
+          retention: {
+            ...recoveredState.retention,
+            retentionDays: body.retentionDays ?? 7,
+          },
+          state: {
+            ...recoveredState,
+            retention: {
+              ...recoveredState.retention,
+              retentionDays: body.retentionDays ?? 7,
+            },
+          },
+        },
+      };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
+  const { ctx } = makeCtx();
+  ctx.slots = { inject() {} };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  await store.openTrash();
+
+  const overlay = () => plugin.__testing.OverlayRoot();
+  const trashTree = overlay();
+  const trashText = textOf(trashTree);
+  assert.match(trashText, /检测到系统时间回拨超过 10 分钟，已暂停自动清理。/);
+  assert.match(trashText, /核对时间并重新计时/);
+  assert.match(trashText, /有 2 个会话的时间信息异常，已跳过自动清理。/);
+  // 隔离提示不阻塞恢复或彻底删除操作
+  const restoreBtn = findNode(trashTree, (node) => node.props?.["data-dsr-action"] === "restore");
+  assert.equal(restoreBtn.props.disabled, false);
+
+  // 点击快捷按钮打开恢复确认弹窗，取消不发请求
+  const recalibrateBtn = findNode(
+    trashTree,
+    (node) => node.props?.["data-dsr-action"] === "recalibrate-retention",
+  );
+  assert.ok(recalibrateBtn);
+  const callsBeforeClick = calls.length;
+  recalibrateBtn.props.onClick();
+  assert.equal(store.getSnapshot().dialog.type, "retention-recover");
+  assert.equal(store.getSnapshot().dialog.eventId, "evt-rollback-1");
+  assert.equal(store.getSnapshot().dialog.retentionDays, 7);
+  const recoverTree = overlay();
+  const recoverText = textOf(recoverTree);
+  assert.match(
+    recoverText,
+    /确认系统时间无误后，将把回收站内已有会话从此刻起重新计时，7 天后自动永久删除；本次不会删除任何会话。/,
+  );
+  const confirmRecoverBtn = findNode(
+    recoverTree,
+    (node) => node.props?.["data-dsr-action"] === "confirm-retention-recover",
+  );
+  assert.equal(textOf(confirmRecoverBtn), "确认并重新计时");
+  store.backToTrash();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(calls.length, callsBeforeClick);
+
+  // 普通失败留在确认弹窗并展示错误，不丢失 trash
+  recalibrateBtn.props.onClick();
+  recoverMode = "fail";
+  await store.confirmRetentionRecover();
+  assert.equal(store.getSnapshot().dialog.type, "retention-recover");
+  assert.equal(store.getSnapshot().dialogError, "当前系统时间仍异常");
+  assert.equal(store.getSnapshot().trash.totalItems, 1);
+  assert.match(textOf(overlay()), /当前系统时间仍异常/);
+
+  // stale-retention-event 返回回收站并刷新状态以获取最新 eventId
+  recoverMode = "stale";
+  stateToReturn = refreshedPausedState;
+  await store.confirmRetentionRecover();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().dialogError, "暂停状态已更新，请刷新后重试");
+  assert.equal(store.getSnapshot().trash.retention.pauseEventId, "evt-rollback-2");
+
+  // 暂停时点击 14 天走 /settings/preview 的 recoveryRequired → 恢复确认而非 /settings
+  recoverMode = "success";
+  await store.requestRetentionChange(14);
+  assert.equal(store.getSnapshot().dialog.type, "retention-recover");
+  assert.equal(store.getSnapshot().dialog.retentionDays, 14);
+  assert.equal(store.getSnapshot().dialog.eventId, "evt-rollback-2");
+  assert.match(
+    textOf(overlay()),
+    /确认系统时间无误后，将把回收站内已有会话从此刻起重新计时，14 天后自动永久删除；本次不会删除任何会话。/,
+  );
+  await store.confirmRetentionRecover();
+  const recoverCall = calls.at(-1);
+  assert.equal(apiPath(recoverCall.url), "/retention/recover");
+  assert.deepEqual(recoverCall.body, {
+    action: "recalibrate",
+    eventId: "evt-rollback-2",
+    retentionDays: 14,
+  });
+  assert.equal(calls.some((call) => apiPath(call.url) === "/settings"), false);
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().trash.retention.state, "active");
+  assert.equal(store.getSnapshot().trash.retention.retentionDays, 14);
+  assert.equal(store.getSnapshot().toast.kind, "success");
+});
+
+test("到期自动清理：坏设置显示重置入口，点击 7/14/30 也走重置确认，确认发 reset-settings", async (t) => {
+  const { plugin } = loadClient();
+  const corruptState = {
+    trash: [ITEM],
+    totalItems: 1,
+    totalSessions: 2,
+    totalBytes: 2048,
+    revision: 1,
+    retention: {
+      state: "paused",
+      retentionDays: null,
+      enabled: false,
+      policyVersion: 0,
+      pauseReason: "invalid-settings",
+      pauseEventId: "evt-invalid-1",
+      warning: "自动清理设置文件损坏，已暂停自动清理。",
+      error: "settings.json 格式无效",
+    },
+    cleanup: { status: "idle" },
+  };
+  const manualState = {
+    ...corruptState,
+    revision: 2,
+    retention: {
+      state: "manual",
+      retentionDays: null,
+      enabled: false,
+      policyVersion: 1,
+    },
+  };
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/state") return { result: corruptState };
+    if (route === "/settings/preview") {
+      return {
+        result: {
+          retentionDays: body.retentionDays,
+          existingCount: 1,
+          alreadyOverdueCount: 0,
+          recoveryRequired: true,
+          pauseReason: "invalid-settings",
+          pauseEventId: "evt-invalid-1",
+          warning: corruptState.retention.warning,
+        },
+      };
+    }
+    if (route === "/retention/recover") {
+      return {
+        result: {
+          action: "reset-settings",
+          zeroDeleted: true,
+          retention: manualState.retention,
+          state: manualState,
+        },
+      };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
+  const { ctx } = makeCtx();
+  ctx.slots = { inject() {} };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  await store.openTrash();
+
+  const overlay = () => plugin.__testing.OverlayRoot();
+  const trashTree = overlay();
+  assert.match(textOf(trashTree), /自动清理设置文件损坏，已暂停自动清理。/);
+  const resetBtn = findNode(
+    trashTree,
+    (node) => node.props?.["data-dsr-action"] === "reset-retention-settings",
+  );
+  assert.ok(resetBtn);
+  assert.equal(textOf(resetBtn), "重置为一直保留");
+  assert.equal(
+    findNode(trashTree, (node) => node.props?.["data-dsr-action"] === "recalibrate-retention"),
+    null,
+  );
+
+  // 点击 7 天走 /settings/preview → recoveryRequired + invalid-settings → 打开重置确认，取消不发请求
+  await store.requestRetentionChange(7);
+  assert.equal(store.getSnapshot().dialog.type, "retention-reset");
+  const resetTree = overlay();
+  const resetText = textOf(resetTree);
+  assert.match(resetText, /重置自动清理设置？/);
+  assert.match(resetText, /备份损坏的设置文件/);
+  assert.match(resetText, /一直保留/);
+  assert.match(resetText, /本次不会删除任何会话/);
+  const confirmResetBtn = findNode(
+    resetTree,
+    (node) => node.props?.["data-dsr-action"] === "confirm-retention-reset",
+  );
+  assert.equal(textOf(confirmResetBtn), "确认重置");
+  const callsBeforeCancel = calls.length;
+  store.backToTrash();
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(calls.length, callsBeforeCancel);
+
+  // 点击快捷按钮打开重置确认并确认
+  resetBtn.props.onClick();
+  assert.equal(store.getSnapshot().dialog.type, "retention-reset");
+  await store.confirmRetentionReset();
+  const resetCall = calls.at(-1);
+  assert.equal(apiPath(resetCall.url), "/retention/recover");
+  assert.deepEqual(resetCall.body, { action: "reset-settings" });
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().trash.retention.state, "manual");
+  assert.equal(store.getSnapshot().trash.retention.retentionDays, null);
+  assert.equal(store.getSnapshot().toast.kind, "success");
+  assert.equal(
+    findNode(overlay(), (node) => node.props?.["data-dsr-action"] === "reset-retention-settings"),
+    null,
+  );
+});
+
+test("到期自动清理：POST /settings 返回 409 retention-paused 时刷新状态并展示恢复入口，不静默重试", async (t) => {
+  const { plugin } = loadClient();
+  const activeState = {
+    trash: [ITEM],
+    totalItems: 1,
+    totalSessions: 2,
+    totalBytes: 2048,
+    revision: 1,
+    retention: { state: "manual", retentionDays: null, enabled: false, policyVersion: 0 },
+    cleanup: { status: "idle" },
+  };
+  const pausedState = {
+    ...activeState,
+    revision: 2,
+    retention: {
+      state: "paused",
+      retentionDays: 7,
+      enabled: true,
+      policyVersion: 1,
+      pauseReason: "clock-jump",
+      pauseEventId: "evt-jump-1",
+      warning: "检测到系统时间大幅前跳，已暂停自动清理。",
+    },
+  };
+  let stateCalls = 0;
+  const calls = mockFetch(t, ({ url, body }) => {
+    const route = apiPath(url);
+    if (route === "/state") {
+      stateCalls += 1;
+      return { result: stateCalls <= 2 ? activeState : pausedState };
+    }
+    if (route === "/settings/preview") {
+      return {
+        result: {
+          retentionDays: body.retentionDays,
+          existingCount: 1,
+          alreadyOverdueCount: 0,
+          recoveryRequired: false,
+        },
+      };
+    }
+    if (route === "/settings") {
+      return {
+        status: 409,
+        payload: {
+          ok: false,
+          code: "retention-paused",
+          error: "自动清理已暂停，请先核对时间并重新计时",
+        },
+      };
+    }
+    throw new Error(`unexpected route ${route}`);
+  });
+  const { ctx } = makeCtx();
+  ctx.slots = { inject() {} };
+  plugin.apply(ctx);
+  await flush();
+  const store = plugin.__testing.getStore();
+  t.after(() => store.dispose());
+  await store.openTrash();
+
+  await store.requestRetentionChange(7);
+  assert.equal(store.getSnapshot().dialog.type, "retention");
+  await store.confirmRetentionChange();
+
+  assert.equal(store.getSnapshot().dialog.type, "trash");
+  assert.equal(store.getSnapshot().dialogError, "自动清理已暂停，请先核对时间并重新计时");
+  assert.equal(store.getSnapshot().trash.retention.state, "paused");
+  assert.equal(calls.filter((call) => apiPath(call.url) === "/settings").length, 1);
+  assert.equal(calls.filter((call) => apiPath(call.url) === "/retention/recover").length, 0);
+  const tree = plugin.__testing.OverlayRoot();
+  assert.match(textOf(tree), /检测到系统时间大幅前跳，已暂停自动清理。/);
+  assert.ok(findNode(tree, (node) => node.props?.["data-dsr-action"] === "recalibrate-retention"));
 });

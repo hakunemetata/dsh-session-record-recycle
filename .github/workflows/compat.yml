@@ -41,8 +41,8 @@ jobs:
           node-version: 24.22.3
       - name: Install pnpm
         run: npm install --global pnpm@11.28.5
-      # Informational for now; do not add compat-summary to branch protection
-      # until the matrix is stable in CI.
+      # compat-summary fails the workflow if any matrix version fails. Keep it
+      # green on every pull request before merging.
       - name: Smoke test DSH ${{ matrix.dsh-version }}
         run: npm run test:compat -- "${{ matrix.dsh-version }}"
 

@@ -98,6 +98,14 @@ function assertField(value, fieldName) {
   }
 }
 
+function assertRetentionDays(value) {
+  if (value !== null &&
+      (typeof value !== "number" || ![7, 14, 30].includes(value))) {
+    throw new RecycleError("invalid-argument", "保留期只能选择 7、14、30 天或一直保留", { status: 400 });
+  }
+  return value;
+}
+
 async function manageSelf(ctx, service, { action, option }) {
   const allowed = action === "disable" ? ["keep", "purge"]
     : action === "uninstall" ? ["restore", "purge"] : [];
@@ -151,6 +159,9 @@ export function apply(ctx, config = {}) {
         if (req.method === "GET" && route === "/state") {
           return sendJson(res, 200, { ok: true, result: await service.state() });
         }
+        if (req.method === "GET" && route === "/cleanup-status") {
+          return sendJson(res, 200, { ok: true, result: await service.cleanupStatus() });
+        }
 
         if (req.method === "POST") {
           const body = await readJsonBody(req);
@@ -176,6 +187,53 @@ export function apply(ctx, config = {}) {
           if (route === "/purge") {
             assertField(body.id, "id");
             return sendJson(res, 200, { ok: true, result: await service.purge(body.id) });
+          }
+          if (route === "/purge-batch/plan") {
+            assertField(body.action, "action");
+            return sendJson(res, 200, { ok: true, result: await service.purgeBatchPlan(body) });
+          }
+          if (route === "/purge-batch") {
+            assertField(body.planId, "planId");
+            assertField(body.requestId, "requestId");
+            return sendJson(res, 200, {
+              ok: true,
+              result: await service.confirmPurgeBatch(body.planId, body.requestId),
+            });
+          }
+          if (route === "/settings/preview") {
+            if (!Object.hasOwn(body, "retentionDays")) {
+              throw new RecycleError("invalid-argument", "缺少 retentionDays", { status: 400 });
+            }
+            const retentionDays = assertRetentionDays(body.retentionDays);
+            return sendJson(res, 200, {
+              ok: true,
+              result: await service.previewRetentionSettings({ retentionDays }),
+            });
+          }
+          if (route === "/settings") {
+            if (!Object.hasOwn(body, "retentionDays")) {
+              throw new RecycleError("invalid-argument", "缺少 retentionDays", { status: 400 });
+            }
+            const retentionDays = assertRetentionDays(body.retentionDays);
+            if (body.applyToExisting !== undefined && typeof body.applyToExisting !== "boolean") {
+              throw new RecycleError("invalid-argument", "applyToExisting 无效", { status: 400 });
+            }
+            return sendJson(res, 200, {
+              ok: true,
+              result: await service.updateRetentionSettings({
+                retentionDays,
+                applyToExisting: body.applyToExisting === true,
+              }),
+            });
+          }
+          if (route === "/retention/recover") {
+            return sendJson(res, 200, { ok: true, result: await service.recoverRetention(body) });
+          }
+          if (route === "/retention/confirm-expired") {
+            return sendJson(res, 200, {
+              ok: true,
+              result: await service.confirmPendingRetentionExpiry(),
+            });
           }
           if (route === "/manage") {
             return sendJson(res, 200, { ok: true, result: await manageSelf(ctx, service, body) });

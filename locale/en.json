@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session recycle bin",
-    "description": "Move DSH sessions to a recoverable recycle bin, then restore or permanently delete them.",
+    "description": "Move DSH sessions to a recoverable recycle bin with batch deletion, background cleanup and optional auto-cleanup (keep forever / 7 / 14 / 30 days).",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1,5 +1,68 @@
 # Changelog
 
+## [3.0.0] - 2026-12-28
+
+### Added
+
+- Batch permanent deletion and clear recycle bin through a two-step in-memory
+  plan and a single durable batch commit. Items disappear from the recycle-bin
+  list as soon as the batch commit is written; log scanning, cache cleanup,
+  directory removal and exclusive-image deletion run in a durable background
+  worker from `purge-queue.json`.
+- Optional recycle-bin retention of 7, 14 or 30 days (default: keep indefinitely),
+  with explicit confirmation whenever a limit is selected. Existing entries
+  restart their period from the confirmation time and newly moved entries count
+  from move-in time. Remaining-days display, startup/periodic expiry sweeps,
+  trusted UTC high-water checks, and pause on rollback, abnormal jumps, invalid
+  time or corrupt settings are included. Under a normal clock, entries already
+  overdue at startup are hidden automatically through the same batch path as
+  entries expiring while running; if DSH was closed, the next startup handles
+  them. The confirmation explains that DSH-closed expiry is processed on next
+  startup and cannot be recovered.
+- `GET /cleanup-status`, `POST /purge-batch/plan`, `POST /purge-batch`,
+  `POST /settings/preview`, `POST /settings` and `POST /retention/recover`
+  owner-only routes. Existing `/state`, `/purge`, `/retention/confirm-expired`
+  (now an idempotent no-op for old clients) and other routes remain compatible.
+- Pre-commit hook (`.githooks/pre-commit`, install with
+  `npm run hooks:install`) and `npm run verify` to run the complete test suite
+  plus `git diff --check` and `npm pack --dry-run`.
+
+### Changed
+
+- `manifest.json` is now version 2 with a revision counter and optional
+  `expiresAt` / `retentionPolicyVersion` fields. Version 1 manifests are read,
+  backed up to `manifest.v1.bak` and migrated atomically. Old version-1
+  permanent-purge journals and `cleanup-backlog.json` are still recovered and
+  migrated; old backlog entries only enter the image/cache cleanup stage and
+  never authorize directory deletion.
+- Background cleanup retries no longer drop entries after 10 attempts. Entries
+  stay in `purge-queue.json`, switch to `needs-attention` after the threshold
+  and remain visible in the UI while retrying at a capped interval.
+- Retention settings, recalibration and corrupt-settings resets now share a
+  replayable `kind: "retention"` journal transaction covering both
+  `manifest.json` and `settings.json`. Clock/trusted-watermark write failures
+  submit no expiry deletions for that round. Invalid retention fields and
+  future `deletedAt` values are isolated per entry and counted instead of
+  blocking the whole manifest or other due entries. The panel offers explicit
+  “核对时间并重新计时” and “重置为一直保留” recovery actions; corrupt settings
+  are backed up to `settings.corrupt.bak` before reset. A pending move/restore
+  journal now blocks expiry commits so it cannot be overwritten.
+- Background cleanup verifies a mutation epoch before deleting exclusive
+  images, so concurrent move/restore operations cause a rescan instead of a
+  stale deletion. Projection-cache pruning is done once per batch and image
+  object digests are computed with streaming reads.
+- The DSH compatibility smoke now also covers batch plan/confirm deletion,
+  retention settings and the legacy `/purge` route in addition to
+  preview/move/restore.
+
+### Compatibility
+
+- Manifest v2 is not readable by 2.x plugins and fails closed. Before
+  downgrading, finish cleanup and back up `<DSH_HOME>/session-recycle/`.
+- The older 2.x plugins also cannot read version 3 `purge-batch` journals or
+  `purge-queue.json`; keep the new version installed until the cleanup queue is
+  empty.
+
 ## [2.1.2] - 2026-12-28
 
 ### Changed

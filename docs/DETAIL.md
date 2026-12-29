@@ -4,7 +4,7 @@
 
 目标是让删除会话成为可恢复、可确认、可解释的操作：在会话菜单里给出垃圾桶图标的「移入回收站…」入口，有阻止原因时先展示阻止原因，再让用户决定是否移入回收站；最终清理前再次明确「不可恢复」。
 
-视觉沿用 DSH 的暗色/浅色主题：复用 `--dsw-alias-*` 设计令牌，不引入独立配色；操作层级用主按钮、次按钮与危险按钮区分，确认框包含焦点管理、Esc 关闭与错误/加载/空状态。删除确认框只显示当前会话标题和占用空间，不显示会话数、subagent 数量、成员明细或范围说明。单条永久删除确认框只显示“将永久删除‘<会话名>’会话。”和“此操作不可恢复，删除后将无法再恢复。”。回收站列表的每个条目采用“左侧标题/元信息，右侧操作按钮”的双列布局，长标题省略而不挤压按钮；列表条目只占两行高度，窄屏下按钮仍留在右侧。
+视觉沿用 DSH 的暗色/浅色主题：复用 `--dsw-alias-*` 设计令牌，不引入独立配色；操作层级用主按钮、次按钮与危险按钮区分，确认框包含焦点管理、Esc 关闭与错误/加载/空状态。回收站面板的「到期自动清理」设置采用轻量卡片 + 分段单选，选项为「一直保留 / 7 天 / 14 天 / 30 天」，避免「手动删除」等含混措辞；每次选择 7/14/30 天都会弹出信息确认框，确认后回收站内所有已有会话从此刻起重新计时，取消不改动任何设置。删除确认框只显示当前会话标题和占用空间，不显示会话数、subagent 数量、成员明细或范围说明。单条永久删除确认框只显示“将永久删除‘<会话名>’会话。”和“此操作不可恢复，删除后将无法再恢复。”。回收站列表的每个条目采用“左侧标题/元信息，右侧操作按钮”的双列布局，长标题省略而不挤压按钮；列表条目只占两行高度，窄屏下按钮仍留在右侧。
 
 字体与排版对齐 DSH 原生 Modal/Button：使用 `--dsw-font-family` 字体栈，标题 16/24/500、正文 14/22、主按钮 14/22、小按钮 12/18；宽侧栏底部「会话回收站」入口与「会话与工作区」一致为 14/22、34px 高、全宽，窄侧栏为 36×36 图标按钮；会话 ID 与代码使用 `--ds-font-family-code`。
 
@@ -39,12 +39,19 @@ API 前缀：`/dsh-session-record-recycle/api`，全部路由 `auth: "required"`
 | POST | `/preview` | 计算删除组、阻止原因、占用大小和预览令牌 |
 | POST | `/move` | 校验预览令牌，将整组移入回收站 |
 | POST | `/restore` | 将回收站条目整组恢复 |
-| POST | `/purge` | 永久删除一个回收站条目 |
+| POST | `/purge` | 兼容旧客户端的单条永久删除；响应仍包含完整 `state` 与旧字段 |
+| POST | `/purge-batch/plan` | `start` / `add` / `seal` 创建内存中的删除计划（非授权，TTL 10 分钟） |
+| POST | `/purge-batch` | `{planId, requestId}` 一次持久化批量授权并快速隐藏条目 |
+| GET | `/cleanup-status` | 轻量清理/修订号/数量/保留期状态，不返回完整列表 |
+| POST | `/settings/preview` | 预览保留期对已有条目的影响 |
+| POST | `/settings` | 保存保留期（一直保留/7/14/30 天），支持应用到已有条目；时钟暂停时启用返回 409 `retention-paused` |
+| POST | `/retention/recover` | `{action:"recalibrate", eventId, retentionDays?}` 核对时间并重新计期；`{action:"reset-settings"}` 备份损坏设置并重置为一直保留 |
+| POST | `/retention/confirm-expired` | 旧客户端兼容的幂等空操作，始终返回 `expired: 0` 与最新状态 |
 | POST | `/manage` | 检查处理结果，并请求 DSH 禁用或卸载会话回收站插件 |
 
 POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字段做了类型、长度、ID 模式校验。
 
-`state` 响应和写操作返回的回收站快照包含 `cleanup.status`。值为 `idle`（暂无清理记录）、`running`（清理中）、`retry-pending`（清理失败待重试，含 `pendingCount` 和 `nextRetryAt`）、`complete`（已清理且无待重试项）或 `unavailable`（暂时无法确认清理状态）。重试队列跨重载保留，完成提示只在处理过清理的插件实例中显示。回收站面板打开时会刷新进行中的清理状态。
+`state` 响应和写操作返回的回收站快照包含 `revision`、`retention` 和 `cleanup`。`retention` 含 `state`（`manual` / `active` / `paused`）、`retentionDays`、`enabled`、`policyVersion`；设置损坏或时钟异常时带 `error`/`warning`、稳定的 `pauseReason` 与 `pauseEventId`，单条非法期限或未来 `deletedAt` 被隔离时带 `isolatedCount`。读取状态只做只读时钟评估，不推进水位或触发修复。`cleanup.status` 值为 `idle`、`running`、`retry-pending`（含 `pendingCount`/`nextRetryAt`）、`needs-attention`（重试超过阈值仍保留在队列，含 `stalledCount`）、`complete` 或 `unavailable`。清理队列跨重载保留，面板打开时用轻量 `/cleanup-status` 轮询，并在 `revision` 变化时重新读取 `/state`。
 
 预览令牌由成员会话的不可变元数据、修订/大小等信息做确定性摘要得出。确认时重算；若 pending 会话组在用户查看确认框期间发生变化（例如新增 subagent 或发生写入），将拒绝并让用户重新检查。令牌不是授权凭据，真正的准入仍依赖 owner 鉴权。
 
@@ -52,12 +59,14 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 数据默认位于 `<DSH_HOME>/session-recycle/`：
 
-- `manifest.json`：版本 1，清单条目含 `id`、`rootId`、`rootLabel`、`deletedAt`、`sessionIds`、`members`（原始相对路径与大小）、`workspaceState`（成员关系、归档、置顶状态）。
-- `trash/<itemId>/<project>/<session>/`：原封不动移动过来的会话目录。
-- `journal.json`：多目录操作的事务日志；在 move/restore/purge 的不可逆步骤之前写入，操作完成后清除。
-- `cleanup-backlog.json`：已提交的永久删除中，后台清理（投影缓存/独占图片）尚未完成的条目。独立于 journal，避免下一次 move/restore/purge 的事务日志覆盖旧条目的清理待办。
+- `manifest.json`：版本 2，含 `revision` 和可见、可恢复的条目；条目含 `id`、`rootId`、`rootLabel`、`deletedAt`、`sessionIds`、`members`、`workspaceState`，开启保留期后新条目还可含 `expiresAt` 与 `retentionPolicyVersion`。版本 1 清单可读，首次加载会原子迁移到 v2 并保留 `manifest.v1.bak`。保留期字段不参与结构性校验：非法或不成对的期限只隔离该条并计入 `retention.isolatedCount`，不阻止清单加载或其他条目到期；成员、路径与会话映射仍严格 fail-closed。
+- `trash/<itemId>/<project>/<session>/`：原封不动移动过来的会话目录。已经隐藏但仍在等待后台清理的条目目录继续留在这里，直到 worker 删除。
+- `journal.json`：move/restore 使用 v1 事务日志；旧版 purge 使用 v1/v2；批量彻底删除使用 v3 `kind: "purge-batch"`、`phase: "ready"` 日志，记录 `commitId`、`source`（manual/expired）、`items` 与 `createdAt`；保留期设置、校准与坏设置重置使用 v1 `kind: "retention"`、`phase: "ready"` 日志，保存完整 `settings` 与 `manifest` 快照（不改变期限时为 null），用于幂等重放。只由 owner 确认或已启用的到期策略授权写入。
+- `purge-queue.json`：版本 1 的持久化物理清理队列，条目含 `commitId`、`source`、完整 `item` 快照、`stage`（`pending-dir` / `pending-cleanup`）、`candidates`、`attempts`、`createdAt`、`nextRetryAt`、`lastWarnings`、`needsAttention`。`pending-cleanup` 必须已经记录候选哈希数组。
+- `settings.json`：版本 1，保存 `retentionDays`（null/7/14/30）、`policyVersion`、`appliedAt`、`clockHighWaterMs`，以及按需出现的可信时钟暂停记录/时钟基准字段。`settings.corrupt.bak` 是坏设置重置前保存的原始字节备份，已存在时不覆盖。
+- `cleanup-backlog.json`（旧版）只作为迁移来源，启动时转换为队列的 `pending-cleanup` 阶段并保留 `cleanup-backlog.v1.bak`；旧 backlog 绝不授权删除会话目录；若迁移条目对应的 `trash/<id>` 目录仍存在，worker 以 `legacy-backlog-directory-present` fail-closed 保留目录与条目。
 
-清单、事务日志和清理队列都通过临时文件 + fsync + rename + 目录 fsync 写入，文件权限 0600；不存在的清单视为空；坏 JSON、错误版本、缺字段、坏条目都拒绝并报告为 `invalid-manifest` 或 `invalid-cleanup-backlog`，不会猜测修复。
+清单、事务日志、清理队列与设置都通过临时文件 + fsync + rename + 目录 fsync 写入，权限 0600；不存在的清单视为空；坏 JSON、错误版本、缺结构字段、坏成员/路径拒绝并报告对应 `invalid-*` 错误，不猜测修复。唯一例外是保留期可选字段按单条隔离（见上）。
 
 ### 回收站列表的分页与性能
 
@@ -65,7 +74,7 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 `.dsr-dialog--trash` 使用 flex 布局：标题、说明、多选工具栏、分页条、底部按钮固定，只有中间 `.dsr-trash-scroll` 滚动（可聚焦，`tabIndex=0`），因此翻页和滚动不会把「清空回收站」「关闭」滚出视野。`#dsr-dialog-description` 本身也必须设为 `display:flex; flex-direction:column; flex:1 1 auto; min-height:0` 的列容器，其余子项 `flex:0 0 auto`；否则滚动容器会被内容撑高，`overflow-y:auto` 没有可滚动的高度。页码状态保存在客户端的 `trashPage`，被夹紧到存在的页；恢复或彻底删除使末页消失后自动回退到最后一页，`openTrash()` 每次重新打开都回到第 1 页。该状态不进入 Host 的 `state()` 快照。
 
-回收站支持多选：每条前面有复选框，工具栏提供「全选本页」「恢复选中」「彻底删除选中」「取消选择」和「已选 N 项」。`trashSelected` 只属于客户端，翻页时保留；恢复、彻底删除、刷新状态或撤销后剔除已经不存在的条目，`openTrash()` 和 `closeDialog()` 会清空选择。多选操作逐条调用 Host 的 restore/purge：成功的项更新 state 并移出选择，部分失败时保留失败项的选择并在面板顶部汇总错误。单个、选中和清空回收站确认成功后都回到回收站面板（不自动关闭），由用户点「关闭」或按 Esc 离开。
+回收站支持多选：每条前面有复选框，工具栏提供「全选本页」「恢复选中」「彻底删除选中」「取消选择」和「已选 N 项」。`trashSelected` 只属于客户端，翻页时保留；恢复、彻底删除、刷新状态或撤销后剔除已经不存在的条目，`openTrash()` 和 `closeDialog()` 会清空选择。批量彻底删除与清空回收站走 `/purge-batch/plan` + `/purge-batch`，成功后按返回的 `removedIds` 本地剔除并清除选择；若新接口不存在则回退旧的逐条 `/purge` 流程。单个、选中和清空回收站确认成功后都回到回收站面板（不自动关闭），由用户点「关闭」或按 Esc 离开。面板顶部提供「到期自动清理」卡片与分段选择「一直保留 / 7 天 / 14 天 / 30 天」；未开启时说明「会话会一直留在回收站，直到你手动彻底删除」，开启后说明到期自动永久删除与后台释放空间。每次选择 7/14/30 天都会弹出确认框：已有条目时提示「已有 N 个会话将从此刻起重新计时，X 天后自动永久删除」，没有时提示之后移入的会话将在 X 天后自动永久删除；确认时以 applyToExisting: true 保存（所有已有会话统一从现在起计期），取消不发送修改请求。确认框说明 DSH 关闭期间到期会在下次启动自动处理且无法恢复。暂停时卡片显示告警：时钟类暂停提供「核对时间并重新计时」确认框，坏设置提供「重置为一直保留」确认框；暂停期间点击 7/14/30 先走预览并按 `recoveryRequired` 进入相应确认。`isolatedCount > 0` 时提示有 N 个会话的时间信息异常、已跳过自动清理。
 
 ### 移入回收站
 
@@ -80,22 +89,26 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 按 manifest 中的相对路径把整组目录移回当前会话根目录。预检和每次 rename 前都检查目标，若项目父目录为符号链接或目标已被占用则拒绝恢复。rename 前写入 `restore` journal。确认每个成员都已移回原处后，持久化 manifest 即提交。随后恢复 workspace 成员关系、归档和置顶状态，仅移除已空的回收站条目目录。状态恢复失败或空目录清理失败作为 warning 返回。崩溃时未提交的 restore 会按 journal 放回回收站，已提交的会核对成员位置并补做 workspace 恢复。如果此时缺少 manifest，或成员位置与清单不符，插件会中止收尾并保留会话目录和 journal。
 
-### 彻底删除
+### 彻底删除（批量）与后台清理
 
-1. 扫描回收站条目目录中的图片引用（`attachmentId` 结构字段），得到候选哈希。
-2. 先为投影缓存建立按会话与生命周期匹配的删除 tombstone，再写入版本 2、`phase: "ready"` 的 `purge` journal，其中记录候选哈希和成员生命周期信息。tombstone 建立失败时拒绝，不写 journal、不执行任何删除。若 journal 写入抛错，会读回磁盘确认它是否已保存；确认未落盘才回滚 tombstone 并清理日志，已经落盘则继续提交。
-3. 删除回收站条目目录，持久化移除 manifest 条目（提交）。`/purge` 此时立即返回 `cleanupPending: true` 的早结果：`state` 已是提交后的快照，`removedImageCount` 为 0，`skippedImageCount` 为候选数，`warnings` 为空。`state()` 在 `cleanupPending` 时直接返回内存快照，不排队等后台扫描。
-4. 同一串行队列的后台任务清理缓存行及 `<DSH_HOME>/storages/session_projcache/sessions/<sessionId>.json`，保留同 ID 下已属于其他生命周期的缓存。连续批量彻底删除时，各会话组仍逐组写入日志并提交，已提交条目的候选附件会先停靠到 `cleanup-backlog.json` 并合并为一次全量引用扫描与一次独占图片删除；批量到期重试同样合并为一次扫描。每次清理（含崩溃恢复和重试）都重新解析会话根目录，以流式读取与异步 zstd 解压扫描当前会话目录、其他回收站条目目录以及 `<DSH_HOME>/storages/**/*.json` 的引用。只删除无引用且对象文件哈希与路径哈希一致的 `<DSH_HOME>/attachments/v1/objects/<2位>/<64位>` 图片对象。扫描失败时保留图片。投影缓存删除 tombstone 仅在删除完成、无在途 `cache.write`、会话已不在 `dirty` 集合且保守宽限期（默认 10 分钟）满后才按需懒回收，避免迟到写入把已删缓存重新生成。
-5. 后台收尾成功时清 journal。若返回 warning（例如扫描/解压/解析失败），保守保留候选图片，把条目（item 快照、候选哈希、attempts、nextRetryAt、lastWarnings）写入 `cleanup-backlog.json`，再清 journal。后台抛出意外异常时同样写队列并清 journal；若连队列也写不进去，则保留 journal 并在下次加载时由 `_recoverPurgeJournal` 重试。
-6. 自动重试由 `startCleanupRetries()` 驱动：插件 `ctx.effect` 在加载时启动，立即检查一次，之后每 60 秒检查；只处理已到 `nextRetryAt` 的条目（首次失败 +30 秒，后续按 2 倍退避，封顶 6 小时；每个会话最多重试 10 次）。重试只重复幂等的投影缓存/图片清理，不会再动会话日志或 manifest；成功则从队列移除，失败则递增 attempts 并重排下次时间；超过 10 次仍失败时记录告警并移出队列不再处理，且该条目不会重现于回收站列表。回收站显示待重试数量，详细告警保存在 Host 日志。
-7. 最终计数与 warning 通过 `waitForPendingCleanup()`（测试用途）或服务实例的 `lastPurgeCleanup` 读取。后台收尾期间后续 mutation 会排队等待，但 `state()` 仍可立即返回已提交快照。
-8. 崩溃后，`ready` 日志先重建投影缓存 tombstone，成功后继续完成删除和清理。若日志来自已发布旧版（版本 1 且无 `phase`），清单可读且该条目的回收站目录已不存在时才补做清单提交和清理。目录仍存在、清单缺失或日志无法识别时，保留日志并报告错误。历史开发版本的 `preparing` 日志只清日志，不删除数据。收尾产生 warning 时，同样写入 cleanup backlog。
+1. 打开确认框后，客户端通过 `/purge-batch/plan` 创建计划：`all` 由 Host 在 `start` 时冻结当前 manifest 全部条目；`selected` 按 ≤500 个 ID 分块 `add`，再 `seal` 校验目标未变化。计划只存在 Host 内存（TTL 10 分钟），不是授权；之后新移入的条目不进入冻结集合。
+2. 确认时单 Host 串行队列校验计划与条目快照；为整批建立投影缓存 tombstone（批级只做一次 `pruneProjectionCacheGuards`）；校验每个条目目录路径边界；写入 `purge-batch` journal v3。
+3. 将整批条目追加到 `purge-queue.json`（`pending-dir`），再从 `manifest.json` 一次移除并递增 `revision`；这是用户视角的不可逆提交点，条目立即从列表消失，但目录和图片尚未删除。写盘失败时读回确认；无法确认返回 `purge-outcome-unknown`，由 journal 恢复续完。
+4. 返回紧凑结果 `{commitId, removedIds, removedSessions, removedBytes, revision, cleanup}`，不返回完整 state；旧 `/purge` 走同一提交路径但保留旧响应字段。相同 `requestId` 重放返回缓存结果；计划过期或目标变化返回 `plan-expired`/`snapshot-stale`。
+5. 后台 worker 按队列阶段处理：`pending-dir` 校验目录并流式扫描会话日志得到候选哈希，**先把 candidates 与 stage 持久化到队列**，再进入 `pending-cleanup`；随后删除目录与投影缓存；多个条目按 `workerBatchSize`（默认 20）合并做**一次**保留引用扫描（当前会话根 + manifest 中仍可见的回收站条目 + storages；隐藏条目已不在 manifest 中），只删除无引用且哈希核验通过的独占图片对象。
+6. 删除独占图片前重新进入短临界区核对 `mutationEpoch`；若期间发生 move/restore 导致引用范围变化，放弃本次删图、推迟条目下一轮重试，避免漏扫共享引用。扫描/解压/路径校验失败一律 fail-closed，保留目录或图片并把警告写回队列。
+7. 重试采用 30s 起、2 倍退避、封顶 6 小时；超过 10 次后仍保留队列条目并标记 `needsAttention`，面板显示 `needs-attention`，不再像旧版那样移出队列。重试只重复幂等清理步骤，不再改动已隐藏的 manifest 条目。
+8. 旧版 v1/v2 purge journal 的恢复分支保持不变；旧 `cleanup-backlog.json` 迁移后只进入 `pending-cleanup` 阶段，不据此删目录。旧 `purge` 相关测试通过 `waitForPendingCleanup()` 验收后台结果。
 
-旧版插件无法读取版本 2 的永久删除日志。需要降级时，先在新版完成待处理事务。
+### 保留期
 
-**早返回不等于图片清理成功**：`purge` 的 HTTP 早结果不包含后台最终计数/警告；用户已在确认框同意永久删除，manifest 提交和目录删除才是不可逆提交点。若后台引用扫描失败，会保守保留图片并记录 warning，不会误删共享对象。
-
-如果操作可能已经写入就绪日志，接口返回 `purge-outcome-unknown` 表示暂时无法确认删除结果。客户端会暂停同一批次并提示刷新回收站，Host 按事务日志确认实际状态。
+- 默认 `retentionDays: null`（界面显示「一直保留」，即不自动清理）。选择 7/14/30 天时递增 `policyVersion` 并经可重放 retention journal（先写日志，再保存 manifest 与 settings）持久化；之后新移入的条目在策略处于 `active` 时写入 `expiresAt = deletedAt + 天数` 与 `retentionPolicyVersion`。已有条目默认不受影响；只有 `applyToExisting: true` 才统一写入 `expiresAt = 确认时刻 + 天数`，不会立即删除已超期的旧条目。`previewRetentionSettings` 额外返回 `recoveryRequired`、`pauseReason`、`pauseEventId`、`warning`，供客户端在启用前识别需要校准或重置。
+- 关闭保留期（设为 null）同样走 retention 事务，清除所有条目的 `expiresAt`/`retentionPolicyVersion`，撤销未执行的自动删除；重新开启不复活旧授权。界面每次确认 7/14/30 天都会以 `applyToExisting: true` 保存：所有已有条目的 `expiresAt` 重置为「确认时刻 + 天数」，之后移入的条目仍从移入时起算；API 仍支持 `applyToExisting: false` 让已有条目保持不变。暂停期间新移入的条目不写期限；时钟异常或设置损坏时直接启用 7/14/30 天返回 409 `retention-paused`/`invalid-settings`，不推进水位。
+- 到期扫描由 `startCleanupRetries()` 的定时检查（默认 60 秒）和启动后立即检查触发：只处理合法期限且 `expiresAt <= now`、`deletedAt <= now + 5 分钟` 的条目，走同一个批量隐藏提交路径（`source: "expired"`）。正常时钟且设置完好时，启动首次检查与运行中一样直接提交到期条目，不等待面板确认；已关闭 DSH 期间到期的条目在下次启动自动处理。存在未结 journal 时返回 `transaction-pending` 并零提交，不覆盖恢复日志。
+- 时间安全：可信水位使用 UTC 毫秒，只在校验通过后推进；距上次成功落盘超过 60 秒时写盘，写盘失败本轮零提交并返回 `clock-watermark-persist-failed`，下一轮重试。进程内用单调时钟核对经历时长（前跳容差 5 分钟、回拨容差 10 分钟），相对可信水位仍检测超过 1 年的前跳与超过 10 分钟的回拨；非法时间（非有限或早于 2020-01-01）暂停。暂停原因与事件编号写入 `state.retention`，同一事件跨重启稳定；正常 tick 解除瞬时暂停后换新事件编号。暂停只挡新的到期提交，已入 `purge-queue` 的清理和手动移入/恢复/彻底删除继续可用。
+- 单条隔离：非法或不成对的保留期字段、`deletedAt > now + 5 分钟` 的条目跳过自动删除并计入 `retention.isolatedCount`，其余合法到期条目照常处理。`/retention/recover` 的 `recalibrate` 会校验当前 `pauseEventId`、重置水位与时钟基准、把全部可见条目从确认时刻重新计期并保留 `deletedAt`，本次零删除；`reset-settings` 仅在设置损坏时允许，先备份为 `settings.corrupt.bak`，再重置为一直保留并清除所有期限。两者均通过 retention journal 幂等重放；普通改天数与关闭策略也复用同一事务。
+- `settings.json` 损坏时 `state.retention` 为 `paused`、`enabled: false` 并报告 `error`/`warning`，不阻塞手动恢复或彻底删除；`/retention/confirm-expired` 仅作为旧客户端兼容空操作，始终返回 `expired: 0` 与最新状态。
+- 面板列表显示「剩 X 天」/「今日到期」，文案仍保持两行高度和 20 条/页。
 
 ### 禁用与卸载
 
@@ -128,6 +141,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 ## 版本与失败语义
 
 - 支持 DSH `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1`（7 个兼容矩阵版本均已通过本地 `npm run test:compat`）；仅处理 JSONL session format version 4 且 `formatStatus === "current"` 的会话。拒绝非 JSONL location、非绝对路径、损坏的压缩日志与非当前格式。
+- 新版本读取并迁移旧数据：manifest v1 自动备份迁移 v2；旧 `cleanup-backlog.json` 迁移为 `purge-queue.json` 的 `pending-cleanup`；旧 purge journal v1/v2 恢复逻辑保留。manifest v2 与 v3 `purge-batch` journal / `purge-queue.json` 不被 2.x 旧插件识别，旧插件读取 manifest v2 会 fail-closed；降级前必须完成清理并备份数据目录。
 - DSH 当前没有公开的"删除会话"API；插件使用 Host 服务、文件布局与受控的 runtime 内部状态。因此检测到不支持的存储布局时就明确阻止，而不是尝试猜结构。
 - 同一 Host 进程中，指向同一回收站数据目录的插件实例共用任务队列。旧实例开始卸载后拒绝新请求，已排队的事务和后台清理结束后，新实例才读取清单和 journal。两次相同确认只有第一次成功。插件没有跨 Host 进程锁。
 - 活动检查与 live session 释放之间、附件最终引用扫描与 unlink 之间仍存在理论上的 TOCTOU 窗口：DSH 没有公开的全局删除锁/原子 GC。插件在 flush 前后重新检查，并保守拒绝或保留图片；如另一进程/新轮次恰好在写入窗口内出现，不能提供数据库事务级的保证。
@@ -139,7 +153,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - 不注册任何 tool 或允许模型触发的操作。
 - 请求体有大小上限，所有外部输入做型别/长度校验。
 - 所有 sessionId 只用于匹配，不直接拼接到任何 shell 命令。
-- 文件操作前以当前 `DSH_HOME` 的实际目录为边界，对回收站数据目录及其元数据文件（`session-recycle`、`manifest.json`、`journal.json`、`cleanup-backlog.json`）、回收站条目目录（`session-recycle/trash/<itemId>`）、投影缓存（`storages/session_projcache/sessions/<sessionId>.json`）和附件对象（`attachments/v1/objects/<2位>/<64位>`）的每一级父目录及末级目标做 `lstat`/`realpath` 校验，覆盖正常删除、崩溃恢复与后台重试三条路径；拒绝任何符号链接与越界路径，同时兼容 macOS 常见路径别名（如 `/var` → `/private/var` 或 `DSH_HOME` 本身经符号链接指向实际数据目录）。回收站清单的路径在读取时重新验证，防篡改。
+- 文件操作前以当前 `DSH_HOME` 的实际目录为边界，对回收站数据目录及其元数据文件（`session-recycle`、`manifest.json`、`journal.json`、`cleanup-backlog.json`、`purge-queue.json`、`settings.json` 及迁移备份）、回收站条目目录（`session-recycle/trash/<itemId>`）、投影缓存（`storages/session_projcache/sessions/<sessionId>.json`）和附件对象（`attachments/v1/objects/<2位>/<64位>`）的每一级父目录及末级目标做 `lstat`/`realpath` 校验，覆盖正常删除、崩溃恢复与后台重试三条路径；拒绝任何符号链接与越界路径，同时兼容 macOS 常见路径别名（如 `/var` → `/private/var` 或 `DSH_HOME` 本身经符号链接指向实际数据目录）。回收站清单的路径在读取时重新验证，防篡改。
 
 ## 测试
 
@@ -147,14 +161,17 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 
 - `test/graph.test.js`：subagent 后代收集、fork/side/rewind 排除、排序、环/重复、令牌敏感性。
 - `test/path-guard.test.js`：两层目录边界、symlink、路径越界、哈希对象路径。
-- `test/manifest.test.js`：清单读写、0600 权限、坏清单拒绝、根/成员映射与字段校验、无临时文件残留。
+- `test/manifest.test.js`：清单 v1/v2 读写、修订号与保留期字段隔离/校验、retention journal、purge queue/settings 往返与坏文件拒绝、批量 journal v3、0600 权限、无临时文件残留。
+- `test/batch-retention.test.js`：manifest v1/旧 backlog 升级迁移、批量计划快照/幂等/过期、保留期策略与到期清理、时钟回拨/异常跳变/未来时间戳、并发 mutationEpoch 保护、重载接管与管理操作拦截、离线到期启动自动清理。
+- `test/retention-safety.test.js`：暂停事件跨重启稳定、阈值等号与单调时钟、水位写失败零提交与重试、未结 journal 防护、retention journal 各写点崩溃重放、坏设置备份与重置、单条坏期限隔离、回拨时已提交清理继续推进。
 - `test/attachments.test.js`：zstd/JSONL 读取、结构引用扫描、storages 扫描、独占对象删除的安全条件。
 - `test/service.test.js`：preview/move/restore/purge 全流程、活动判断（含 flush 后重新检查）、事务回滚、workspace 状态、manifest 损坏、扫描 fail-closed、共享图片保留、投影缓存 tombstone、卸载后保留、以及八种崩溃恢复路径和缺失 activity waterfall 的 fail-closed 行为。
 - `test/index.test.js`：owner 鉴权、旧 connection.admit、请求解析、错误映射、HTTP 全链路，以及卸载/更新事件不会清空回收站。
 - `test/client.test.js`：ModuleLoader 入口、slot 注册、确认/恢复/彻底删除的客户端状态机、Toast 计时与粘滞警告、菜单/弹层实际渲染结果、回收站本地分页（每页 20 条、排序、末页回退、焦点与滚动容器样式）、多选状态/批量恢复/批量彻底删除及成功后保持面板。
 - `test/review-regressions.test.js` 覆盖 journal 故障、会话根目录搬迁、工作区状态、活动复查、投影缓存生命周期与兼容矩阵一致性。
 
-当前基线为 168 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+当前基线为 187 个用例全部通过（`npm test`）。新增或修改行为时同时更新相应测试与本文档。
+提交前可运行 `npm run verify`；运行 `npm run hooks:install` 可启用仓库内 `.githooks/pre-commit`，每次提交前自动执行完整 `npm test` 与 `git diff --check`。
 
 ### 多版本真实 DSH smoke
 
@@ -164,6 +181,7 @@ DSH 把图片按 `sha256:<64 hex>` 的 `attachmentId` 引用，去重存在 `<DS
 - `preview` 只返回这个合成会话且 `canDelete` 为真；
 - `move` 后源目录消失、回收站条目与 manifest 出现；
 - `restore` 后目录和状态复原；
-- 再次 `move` 并 `purge` 后等待后台清理，状态回到 0、manifest 为空、回收站目录与 journal 消失。
+- 再次 `move` 并通过 `/purge-batch/plan` + `/purge-batch` 批量删除后等待后台清理，状态回到 0、manifest v2 为空、队列、回收站目录与 journal 消失；
+- 旧 `/purge` 路由仍可用，保留期设置可保存并在新移入条目上生成 `expiresAt`。
 
 脚本不读取、不修改当前用户的 DSH profile；`DSH_COMPAT_KEEP_TMP=1` 可保留临时目录以便排查。`.github/workflows/compat.yml` 对 `0.2.2-rc.5`、`0.3.0-alpha.1`、`0.3.0-rc.1` 到 `0.3.0-rc.5` 的 7 个版本运行同一 smoke；目前仅作可见诊断，未设为必需检查。

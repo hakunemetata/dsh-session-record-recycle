@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
@@ -12,7 +13,7 @@ const OWNER = { principal: { kind: "owner" } };
 test("package metadata: engines.dsh covers the verified DSH compatibility range", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.engines.dsh, ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-alpha.1");
-  assert.equal(pkg.version, "2.1.2");
+  assert.equal(pkg.version, "3.0.0");
 });
 
 class FakeResponse {
@@ -564,4 +565,211 @@ test("卸载或更新事件不会自动清空回收站（卸载默认保留）",
   assert.equal((await call(route)).body.result.totalItems, 1);
   assert.equal(await exists(image.objectPath), true);
   assert.equal(await exists(path.join(world.sessionRoot, "project-a", "root")), false);
+});
+
+test("HTTP 批量删除、cleanup-status、保留期设置与旧 /purge 兼容", async (t) => {
+  const { world, route } = await setupServer(t);
+  await addSession(world, { id: "root" });
+  await addSession(world, { id: "second" });
+  for (const id of ["root", "second"]) {
+    const preview = await call(route, {
+      method: "POST",
+      url: `${API_PREFIX}/preview`,
+      body: { sessionId: id },
+    });
+    assert.equal(preview.status, 200);
+    const moved = await call(route, {
+      method: "POST",
+      url: `${API_PREFIX}/move`,
+      body: { sessionId: id, token: preview.body.result.token },
+    });
+    assert.equal(moved.status, 200);
+  }
+
+  const initialState = await call(route);
+  assert.equal(initialState.status, 200);
+  assert.equal(initialState.body.result.totalItems, 2);
+  assert.equal(initialState.body.result.revision, 2);
+  assert.equal(initialState.body.result.retention.enabled, false);
+  assert.equal(initialState.body.result.retention.retentionDays, null);
+
+  const forbidden = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/purge-batch/plan`,
+    body: { action: "start", scope: "all" },
+    peer: { principal: { kind: "user" } },
+  });
+  assert.equal(forbidden.status, 403);
+
+  const plan = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/purge-batch/plan`,
+    body: { action: "start", scope: "all" },
+  });
+  assert.equal(plan.status, 200);
+  assert.equal(plan.body.result.sealed, true);
+  assert.equal(plan.body.result.itemCount, 2);
+  const planId = plan.body.result.planId;
+
+  const confirmed = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/purge-batch`,
+    body: { planId, requestId: "http-batch-1" },
+  });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.body.result.removedIds.length, 2);
+  assert.equal(confirmed.body.result.removedSessions, 2);
+  assert.equal(confirmed.body.result.revision, 3);
+  assert.equal(["running", "complete"].includes(confirmed.body.result.cleanup.status), true);
+
+  const duplicate = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/purge-batch`,
+    body: { planId, requestId: "http-batch-1" },
+  });
+  assert.equal(duplicate.status, 200);
+  assert.deepEqual(duplicate.body.result, confirmed.body.result);
+
+  await waitFor(async () => (await world.service.store.loadPurgeQueue()).entries.length === 0);
+  const cleanup = await call(route, { url: `${API_PREFIX}/cleanup-status` });
+  assert.equal(cleanup.status, 200);
+  assert.equal(cleanup.body.result.revision, 3);
+  assert.equal(cleanup.body.result.totalItems, 0);
+  assert.equal(cleanup.body.result.retention.enabled, false);
+  assert.equal(["complete", "idle"].includes(cleanup.body.result.cleanup.status), true);
+
+  const badSettings = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/settings`,
+    body: { retentionDays: 8 },
+  });
+  assert.equal(badSettings.status, 400);
+  assert.equal(badSettings.body.code, "invalid-argument");
+
+  const previewSettings = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/settings/preview`,
+    body: { retentionDays: 7 },
+  });
+  assert.equal(previewSettings.status, 200);
+  assert.equal(previewSettings.body.result.existingCount, 0);
+
+  const saved = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/settings`,
+    body: { retentionDays: 7, applyToExisting: false },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.result.retention.enabled, true);
+  assert.equal(saved.body.result.retention.retentionDays, 7);
+
+  const noPendingExpired = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/retention/confirm-expired`,
+    body: {},
+  });
+  assert.equal(noPendingExpired.status, 200);
+  assert.equal(noPendingExpired.body.result.expired, 0);
+
+  await addSession(world, { id: "third", lines: [{ type: "message", content: "third" }] });
+  const thirdPreview = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/preview`,
+    body: { sessionId: "third" },
+  });
+  const thirdMove = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/move`,
+    body: { sessionId: "third", token: thirdPreview.body.result.token },
+  });
+  assert.equal(thirdMove.status, 200);
+  assert.equal(typeof thirdMove.body.result.state.trash[0].expiresAt, "string");
+  assert.equal(thirdMove.body.result.state.retention.retentionDays, 7);
+
+  const legacy = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/purge`,
+    body: { id: thirdMove.body.result.itemId },
+  });
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.body.result.cleanupPending, true);
+  assert.equal(legacy.body.result.state.totalItems, 0);
+  assert.equal(Array.isArray(legacy.body.result.warnings), true);
+  assert.equal(typeof legacy.body.result.removedImageCount, "number");
+
+  const missingPlan = await call(route, {
+    method: "POST",
+    url: `${API_PREFIX}/purge-batch`,
+    body: { requestId: "x" },
+  });
+  assert.equal(missingPlan.status, 400);
+  assert.equal(missingPlan.body.code, "invalid-argument");
+
+  await waitFor(async () => (await world.service.store.loadPurgeQueue()).entries.length === 0);
+});
+
+test("保留期恢复 HTTP 鉴权、参数、冲突错误码、校准与显式重置", async (t) => {
+  const world = await createWorld();
+  let wall = Date.parse("2026-06-01T12:00:00Z");
+  const plugin = mountPlugin(world, { now: () => wall, monotonicNow: () => 0 });
+  t.after(async () => { await plugin.dispose(); await world.cleanup(); });
+  const { route } = plugin;
+  const post = (endpoint, body, extra) => call(route, {
+    method: "POST", url: `${API_PREFIX}/${endpoint}`, body, ...extra,
+  });
+  const recover = (body, extra) => post("retention/recover", body, extra);
+  const reset = { action: "reset-settings" };
+  const recalibrate = { action: "recalibrate", eventId: "old-event" };
+  const expectError = (response, status, code) => {
+    assert.equal(response.status, status);
+    assert.equal(response.body.code, code);
+  };
+  expectError(await recover(reset, { peer: { principal: { kind: "user" } } }), 403, "forbidden");
+  expectError(await recover(reset, { peer: null }), 401, "unauthorized");
+  expectError(await recover(reset, { contentType: "text/plain" }), 415, "content-type-required");
+  for (const body of [{}, { action: "unknown" }, { action: "recalibrate" }, { ...reset, eventId: "x" },
+    { ...reset, retentionDays: 7 }, { ...recalibrate, extra: true }, { ...recalibrate, eventId: 1 },
+    { ...recalibrate, eventId: "" }, { ...recalibrate, eventId: "x".repeat(301) },
+    ...[null, "7", 0, 8].map((retentionDays) => ({ ...recalibrate, retentionDays }))]) {
+    expectError(await recover(body), 400, "invalid-argument");
+  }
+  expectError(await recover(reset), 409, "settings-valid");
+  expectError(await recover(recalibrate), 409, "retention-not-paused");
+  assert.equal((await post("settings", { retentionDays: 7, applyToExisting: true })).status, 200);
+  await addSession(world, { id: "kept" });
+  const preview = await post("preview", { sessionId: "kept" });
+  assert.equal((await post("move", { sessionId: "kept", token: preview.body.result.token })).status, 200);
+  wall -= 60 * 60_000;
+  const paused = (await call(route)).body.result;
+  assert.equal(paused.retention.state, "paused");
+  const status = await call(route, { url: `${API_PREFIX}/cleanup-status` });
+  assert.deepEqual(status.body.result.retention, paused.retention);
+  const hint = await post("settings/preview", { retentionDays: 30 });
+  assert.equal(hint.body.result.recoveryRequired, true);
+  assert.equal(hint.body.result.pauseEventId, paused.retention.pauseEventId);
+  expectError(await post("settings", { retentionDays: 30 }), 409, "retention-paused");
+  expectError(await recover(recalibrate), 409, "stale-retention-event");
+  const legacy = await post("retention/confirm-expired", {});
+  assert.equal(legacy.status, 200);
+  assert.deepEqual(legacy.body.result, { expired: 0, state: paused });
+  const result = await recover({ ...recalibrate, eventId: paused.retention.pauseEventId });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.result.zeroDeleted, true);
+  assert.equal(result.body.result.action, "recalibrate");
+  assert.equal(result.body.result.retention.retentionDays, 7);
+  assert.equal(result.body.result.state.trash[0].expiresAt, new Date(wall + 7 * 86_400_000).toISOString());
+  expectError(await recover(recalibrate), 409, "retention-not-paused");
+
+  await fsp.writeFile(world.service.store.settingsPath, "{broken");
+  const corrupt = (await call(route)).body.result;
+  assert.equal(corrupt.retention.pauseReason, "invalid-settings");
+  expectError(await recover(recalibrate), 409, "invalid-settings");
+  const resetResult = await recover(reset);
+  assert.equal(resetResult.status, 200);
+  assert.equal(resetResult.body.result.zeroDeleted, true);
+  assert.equal(resetResult.body.result.retention.state, "manual");
+  assert.equal(resetResult.body.result.state.totalItems, 1);
+  const noOp = await post("retention/confirm-expired", {});
+  assert.equal(noOp.status, 200);
+  assert.deepEqual(noOp.body.result, { expired: 0, state: resetResult.body.result.state });
 });
