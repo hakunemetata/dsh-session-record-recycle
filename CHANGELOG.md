@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.1] - 2026-12-30
+
+### Changed
+
+- Reorganize the README for the DSH plugin market with a concise product
+  overview, updated v3 feature descriptions, and three curated screenshots:
+  recycle-bin panel, auto-cleanup settings and move-to-recycle-bin confirmation.
+
 ## [3.0.0] - 2026-12-28
 
 ### Added
