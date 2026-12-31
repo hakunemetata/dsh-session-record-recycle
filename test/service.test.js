@@ -1061,6 +1061,7 @@ test("自动重试：startCleanupRetries 启动时立即处理到期队列，sto
   await world.service.store.savePurgeQueue(queue);
   await fsp.writeFile(broken.logPath, `${JSON.stringify({ type: "message", content: "fixed" })}\n`, "utf8");
 
+  await world.service.dispose();
   const fresh = world.newService();
   fresh.cleanupRetryTickMs = 3_600_000;
   fresh.startCleanupRetries();
