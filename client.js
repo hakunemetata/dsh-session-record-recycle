@@ -1615,6 +1615,7 @@ window.__ModuleLoader__.load({
     }
 
     function TrashDialog({ snapshot }) {
+      const selectAllRef = useRef(null);
       const trash = snapshot.trash;
       const cleanupMessage = cleanupStatusText(trash?.cleanup);
       const retention = trash?.retention;
@@ -1636,7 +1637,7 @@ window.__ModuleLoader__.load({
       ];
       const retentionDescription = retentionDays === null
         ? "会话会一直留在回收站，直到你手动彻底删除。"
-        : `新移入的会话会在 ${retentionDays} 天后自动永久删除；到期后先消失，再在后台释放空间。`;
+        : `保留期为 ${retentionDays} 天：新移入的会话从移入时起计时，已有会话从确认时起重新计时；到期后先消失，再在后台永久删除并释放空间。`;
       const cleanupStatus = trash?.cleanup?.status;
       const cleanupTone = cleanupStatus === "running"
         ? " dsr-status-line--active"
@@ -1685,6 +1686,7 @@ window.__ModuleLoader__.load({
                 disabled: snapshot.busy,
                 "aria-label": "全选本页",
                 ref: (node) => {
+                  selectAllRef.current = node;
                   if (node) node.indeterminate = !allPageSelected && pageIds.some((id) => selectedIds.has(id));
                 },
               }),
@@ -1708,15 +1710,16 @@ window.__ModuleLoader__.load({
                 onClick: () => store.askPurgeSelected(),
                 disabled: snapshot.busy || selectedIds.size === 0,
               }, "彻底删除选中"),
-              selectedIds.size > 0
-                ? h("button", {
-                    type: "button",
-                    className: "dsr-btn dsr-btn--small",
-                    "data-dsr-action": "clear-trash-selection",
-                    onClick: () => store.clearTrashSelection(),
-                    disabled: snapshot.busy,
-                  }, "取消选择")
-                : null,
+              h("button", {
+                type: "button",
+                className: "dsr-btn dsr-btn--small",
+                "data-dsr-action": "clear-trash-selection",
+                onClick: () => {
+                  store.clearTrashSelection();
+                  selectAllRef.current?.focus?.();
+                },
+                disabled: snapshot.busy || selectedIds.size === 0,
+              }, "取消选择"),
             ),
           ),
           h(
@@ -1747,7 +1750,7 @@ window.__ModuleLoader__.load({
                   h("div", { className: "dsr-trash-main" },
                     h("h3", { className: "dsr-trash-title", title: item.rootLabel }, item.rootLabel),
                     h("div", { className: "dsr-trash-meta dsr-muted dsr-tiny" },
-                      `${item.sessionCount} 个会话 · 约 ${formatBytes(item.sizeBytes)} · ${formatTime(item.deletedAt)} 删除${retentionSuffix(item, retentionEnabled)}`),
+                      `约 ${formatBytes(item.sizeBytes)} · ${formatTime(item.deletedAt)} 删除${retentionSuffix(item, retentionEnabled)}`),
                   ),
                   h("div", { className: "dsr-item-actions" },
                     h("button", {
@@ -2424,7 +2427,7 @@ body[data-ds-dark-theme] .dsr-btn--danger:hover:not(:disabled) { background: #f7
 .dsr-trash-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.10)); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, rgba(16,24,40,.03)); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #475467); }
 .dsr-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
 .dsr-check-input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--dsw-alias-brand-primary, #155eef); cursor: pointer; }
-.dsr-selected-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dsr-selected-count { min-width: 5em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dsr-bulk-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .dsr-trash-list { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .dsr-trash-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0 -8px; padding: 0 8px; border-radius: 8px; }

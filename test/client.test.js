@@ -1305,7 +1305,9 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   assert.equal(title.props.title, "测试会话");
   assert.equal(textOf(title), "测试会话");
   const meta = findNode(trashItem, (node) => node.props?.className?.includes("dsr-trash-meta"));
-  assert.match(textOf(meta), /2 个会话 · 约 2\.0 KB · .* 删除$/);
+  assert.match(textOf(meta), /^约 2\.0 KB · \d{2}\/\d{2} \d{2}:\d{2} 删除$/);
+  assert.doesNotMatch(textOf(meta), /个会话/);
+  assert.match(textOf(trashTree), /共 2 个会话，约 2\.0 KB。/);
   const actions = findNode(trashItem, (node) => node.props?.className === "dsr-item-actions");
   assert.equal(actions.props.children.length, 2);
   assert.deepEqual(actions.props.children.map((button) => textOf(button)), ["恢复", "彻底删除"]);
@@ -1319,6 +1321,13 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
     findNode(trashTree, (node) => node.props?.["data-dsr-action"] === "ask-purge-selected").props.disabled,
     true,
   );
+  const cancelZero = findNode(
+    trashTree,
+    (node) => node.props?.["data-dsr-action"] === "clear-trash-selection",
+  );
+  assert.ok(cancelZero, "取消选择按钮应常驻");
+  assert.equal(textOf(cancelZero), "取消选择");
+  assert.equal(cancelZero.props.disabled, true);
   assert.match(textOf(trashTree), /已选 0 项/);
   selectItem.props.onChange();
   assert.deepEqual(store.getSnapshot().trashSelected, ["item-1"]);
@@ -1333,6 +1342,10 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
     (node) => node.props?.["data-dsr-action"] === "ask-purge-selected",
   );
   assert.equal(purgeSelected.props.disabled, false);
+  assert.equal(
+    findNode(selectedTree, (node) => node.props?.["data-dsr-action"] === "clear-trash-selection").props.disabled,
+    false,
+  );
   purgeSelected.props.onClick();
   assert.equal(store.getSnapshot().dialog.scope, "selected");
   const selectedPurgeText = textOf(OverlayRoot());
@@ -1349,6 +1362,7 @@ test("片段渲染：垃圾桶菜单项、常驻 footer 计数、OverlayRoot 的
   assert.match(css, /\.dsr-item-actions \{[^}]*flex: 0 0 auto;/);
   assert.match(css, /\.dsr-btn--small \{ min-height: 28px;/);
   assert.match(css, /\.dsr-trash-toolbar \{[^}]*display: flex;/);
+  assert.match(css, /\.dsr-selected-count \{[^}]*min-width: 5em;/);
   assert.match(css, /\.dsr-check-input \{[^}]*width: 16px; height: 16px;/);
   assert.match(css, /\.dsr-trash-item\[data-selected="true"\]/);
   assert.match(css, /\.dsr-overlay \{[^}]*font-family: var\(--dsw-font-family,/);
@@ -1600,13 +1614,18 @@ test("到期自动清理 UI：分段选项、剩余天数、开启确认离线�
   assert.equal(store.confirmPendingRetentionExpiry, undefined);
 
   const overlay = () => plugin.__testing.OverlayRoot();
+  const retentionDescription = (days) =>
+    `保留期为 ${days} 天：新移入的会话从移入时起计时，已有会话从确认时起重新计时；到期后先消失，再在后台永久删除并释放空间。`;
+  const descriptionText = () => textOf(
+    findNode(overlay(), (node) => node.props?.className === "dsr-retention-desc"),
+  );
   const rendered = textOf(overlay());
   assert.match(rendered, /到期自动清理/);
   assert.match(rendered, /一直保留/);
   assert.match(rendered, /7 天/);
   assert.match(rendered, /14 天/);
   assert.match(rendered, /30 天/);
-  assert.match(rendered, /新移入的会话会在 7 天后自动永久删除/);
+  assert.equal(descriptionText(), retentionDescription(7));
   assert.match(rendered, /剩 [12] 天|今日到期/);
   assert.doesNotMatch(rendered, /仅手动删除|最多保留/);
   assert.doesNotMatch(rendered, /回收站内的会话仍占用空间/);
@@ -1622,6 +1641,10 @@ test("到期自动清理 UI：分段选项、剩余天数、开启确认离线�
       node.props?.["data-retention-days"] === "null",
   );
   assert.equal(selectedNever.props["aria-checked"], false);
+  for (const days of [14, 30]) {
+    store.emit({ trash: { ...state, retention: { ...retention, retentionDays: days } } });
+    assert.equal(descriptionText(), retentionDescription(days));
+  }
 
   store.emit({
     trash: {
