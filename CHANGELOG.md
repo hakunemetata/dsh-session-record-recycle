@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.0.2] - 2026-12-31
+
+### Changed
+
+- Keep the recycle-bin bulk action bar stable while toggling selection: show
+  「取消选择」 permanently, disable it without a selection, keep the selected
+  count width fixed, and return focus to 「全选本页」 after clearing.
+- Clarify the retention card: the period is X days; newly moved sessions count
+  from move-in time and existing sessions are re-timed at confirmation.
+  Expired entries disappear first and are permanently deleted in the
+  background.
+- Remove the per-item session count from recycle-bin rows while keeping the
+  panel summary and confirmation-dialog counts.
+- Refresh the recycle-bin and auto-cleanup screenshots and put the move
+  confirmation screenshot first for the DSH plugin market.
+
 ## [3.0.1] - 2026-12-30
 
 ### Changed

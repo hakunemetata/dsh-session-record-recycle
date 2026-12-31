@@ -321,11 +321,14 @@ test("后台清理与并发 move 竞态：mutationEpoch 变化时放弃本次删
     return realRescan(...args);
   };
 
-  await world.service.purge(moved.itemId);
+  const cleanupPromise = (async () => {
+    await world.service.purge(moved.itemId);
+    return world.service.waitForPendingCleanup();
+  })();
   await startedPromise;
   await world.service.moveToTrash("other", otherPreview.token);
   release();
-  await world.service.waitForPendingCleanup();
+  await cleanupPromise;
 
   let queue = await world.service.store.loadPurgeQueue();
   assert.equal(queue.entries.length, 1);
