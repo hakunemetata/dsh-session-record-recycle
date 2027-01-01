@@ -13,6 +13,13 @@
   `docs/BENCHMARK.md` and the README「性能实测」section, with guard tests for
   summary schema, chart determinism, package contents and user-facing wording.
 
+### Changed
+
+- Restyle the published benchmark charts in an instrument-panel design:
+  single hairline panels, measured values in tabular monospace, cool blue for
+  cleanup/new/typical values and amber for old/P95, in paired paper/graphite
+  light and dark themes.
+
 ## [3.0.2] - 2026-12-31
 
 ### Changed

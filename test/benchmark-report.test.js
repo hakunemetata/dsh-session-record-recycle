@@ -27,24 +27,38 @@ const ABSOLUTE_PATH_PATTERNS = [/\/(?:Users|home|private|tmp|var|etc|opt)\//, /[
 
 const EXPECTED_THEMES = {
   light: {
-    bg: "#FFFFFF",
-    text: "#17212F",
-    muted: "#475569",
-    grid: "#CBD5E1",
-    series1: "#195FA8",
-    series2: "#A44300",
-    idle: "#526174",
-    interval: "#334155",
+    paper: "#F5F6F4",
+    panel: "#FFFFFF",
+    panel2: "#ECEFEC",
+    ink: "#1E242B",
+    ink2: "#444E5A",
+    muted: "#5E6A78",
+    rule: "#D6DCE3",
+    rule2: "#B7C1CC",
+    axis: "#8B97A5",
+    series1: "#2E6FB4",
+    series2: "#A9661F",
+    idle: "#65768A",
+    interval: "#3C4A5A",
+    connector: "#AEBAC7",
+    onSeries: "#FFFFFF",
   },
   dark: {
-    bg: "#111827",
-    text: "#F3F4F6",
-    muted: "#CBD5E1",
-    grid: "#475569",
-    series1: "#73B9FF",
-    series2: "#FFB36B",
-    idle: "#AAB8C8",
-    interval: "#B5C3D2",
+    paper: "#161B21",
+    panel: "#1D242C",
+    panel2: "#13181E",
+    ink: "#F2F4F6",
+    ink2: "#C8D0DA",
+    muted: "#94A0AE",
+    rule: "#333D49",
+    rule2: "#4A5767",
+    axis: "#5A6878",
+    series1: "#7BB6F2",
+    series2: "#F0B35C",
+    idle: "#9BA8B8",
+    interval: "#B5C1CE",
+    connector: "#556477",
+    onSeries: "#13181E",
   },
 };
 
@@ -256,6 +270,10 @@ function hexColors(svg) {
   return [...svg.matchAll(/#[0-9A-Fa-f]{6}/g)].map((match) => match[0].toUpperCase());
 }
 
+function uniqueThemeColors(theme) {
+  return [...new Set(Object.values(theme).map((color) => color.toUpperCase()))].sort();
+}
+
 function relativeLuminance(hex) {
   const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
   const linear = channels.map((value) =>
@@ -329,15 +347,15 @@ test("合成摘要生成六个确定且合规的 SVG", () => {
   for (const file of CHART_FILES) {
     const svg = files[file];
     const bytes = Buffer.byteLength(svg, "utf8");
-    assert.ok(bytes >= 8192, `${file} 字节数 ${bytes} 低于 8 KB 下限`);
+    // 合成夹具的数据点较少，体积下限只用于防止空图；真实资产的 8–20 KB
+    // 门槛由下方「真实资产」用例单独校验。
+    assert.ok(bytes >= 4096, `${file} 字节数 ${bytes} 低于合成夹具体积下限`);
     assert.ok(bytes <= 20480, `${file} 字节数 ${bytes} 超过 20 KB 上限`);
     assert.ok(!svg.includes("\r"), `${file} 必须使用 LF 换行`);
     assert.ok(svg.endsWith("</svg>\n"), `${file} 应以 </svg> 与换行结束`);
 
-    assert.match(
-      svg,
-      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="860" height="\d+" viewBox="0 0 860 \d+" role="img" aria-labelledby="chart-title chart-desc">/,
-    );
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="860" height="'));
+    assert.match(svg, /viewBox="0 0 860 \d+" role="img" aria-labelledby="chart-title chart-desc"/);
     const height = Number(svg.match(/ height="(\d+)"/)[1]);
     assert.ok(height >= 600 && height <= 4000, `${file} 高度 ${height} 不自然`);
 
@@ -354,41 +372,33 @@ test("合成摘要生成六个确定且合规的 SVG", () => {
     assert.ok(svg.includes("font-family=\"system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif\""));
     assert.ok(!/https?:\/\//.test(svg.replace('xmlns="http://www.w3.org/2000/svg"', "")));
 
-    const keyTextPattern = / ms$| s$|^\d+(?:\.\d+)?$|个会话$|^列表消失|^空间释放|^清理期间|^空闲参考|^会话操作|^清理进度|^回收站|^P50$|^P95$|^中位数$|^范围$|逐条|批量/;
-    for (const entry of textEntries(svg)) {
-      const size = Number(entry.attrs["font-size"]);
-      assert.ok(size >= 26, `${file} 文本 "${entry.text}" 字号 ${size} 过小`);
-      if (keyTextPattern.test(entry.text)) {
-        assert.ok(size >= 36, `${file} 关键文本 "${entry.text}" 字号 ${size} 小于 36`);
-      }
-    }
-    // 说明、n 标注和页脚允许略小于 36，但应保留与关键数据的层级差。
-    assert.ok(
-      textEntries(svg).some((entry) => Number(entry.attrs["font-size"]) < 36),
-      `${file} 应保留较小的说明文字层级`,
-    );
+    const sizes = textEntries(svg).map((entry) => Number(entry.attrs["font-size"]));
+    assert.ok(sizes.every((size) => Number.isFinite(size) && size >= 16), `${file} 存在小于 16 的字号`);
+    assert.ok(sizes.some((size) => size >= 32), `${file} 缺少主数据或标题的强层级`);
+    assert.ok(sizes.some((size) => size < 32), `${file} 应保留说明文字层级`);
   }
 });
 
-test("图一：规模排序、数值直标、样本数与低样本说明", () => {
+test("图一：共享表头、数值直标、样本数与低样本说明", () => {
   const files = renderCharts(makeSummary());
   const svg = files["cleanup-timing.light.svg"];
   const entries = textEntries(svg);
   const texts = entries.map((entry) => entry.text);
 
-  const sessionTicks = entries.filter((entry) => entry.attrs.y === "1005");
   assert.deepEqual(
-    sessionTicks.map((entry) => entry.text),
+    entries.filter((entry) => entry.attrs["font-size"] === "31").map((entry) => entry.text),
     ["20", "200", "1000", "2000"],
   );
-  const xPositions = sessionTicks.map((entry) => Number(entry.attrs.x));
-  assert.deepEqual(xPositions, [...xPositions].sort((a, b) => a - b));
+  assert.equal(texts.filter((text) => text === "个会话").length, 4);
+  for (const label of ["约 100 MB", "约 1 GB", "约 5 GB", "约 10 GB"]) {
+    assert.ok(texts.includes(label), `图一缺少数据量 ${label}`);
+  }
   assert.deepEqual(
-    entries.filter((entry) => entry.attrs.y === "1044").map((entry) => entry.text),
+    texts.filter((text) => text.startsWith("n=")),
     ["n=120", "n=3", "n=3", "n=3"],
   );
 
-  for (const label of ["46 ms", "320 ms", "1820 ms", "3860 ms", "28 ms", "240 ms", "1350 ms", "2950 ms"]) {
+  for (const label of ["46 ms", "320 ms†", "1820 ms†", "3860 ms†", "28 ms", "240 ms", "1350 ms", "2950 ms"]) {
     assert.ok(texts.includes(label), `图一缺少列表消失直标 ${label}`);
   }
   for (const label of ["0.2 s", "1.9 s", "14.2 s", "30.8 s", "0.1–0.3 s", "1.7–2.0 s", "13.1–15.4 s", "28.3–33.6 s"]) {
@@ -397,9 +407,10 @@ test("图一：规模排序、数值直标、样本数与低样本说明", () =>
   assert.ok(!texts.some((text) => /p99/i.test(text)), "图一不应显示 P99");
   assert.ok(!texts.includes("65 ms"), "图一不应把 P99 数值作为可见标签");
   assert.equal(
-    texts.filter((text) => text === "大档 n=3，P95 为低样本描述值；展示取整，判定用原始精度").length,
+    texts.filter((text) => text === "† 大档 n=3，P95 为低样本描述值。").length,
     1,
   );
+  assert.ok(texts.includes("展示取整，判定用原始精度。"));
   assert.equal(texts.filter((text) => text === "0").length, 2, "上下两个面板应各有零起点刻度");
 });
 
@@ -415,12 +426,14 @@ test("图二：分区三行、缺测与样本不足点不编造", () => {
   for (const label of ["会话操作预览", "清理进度查询", "回收站列表刷新"]) {
     assert.equal(texts.filter((text) => text === label).length, 3, `每区应有三行 ${label}`);
   }
-  assert.ok(texts.includes("清理期间 P95"));
-  assert.ok(texts.includes("空闲参考 P95"));
-  assert.ok(texts.includes("高背景场景 · 响应时间 P95（ms）"));
-  assert.ok(texts.includes("仅绘制达到样本门槛的实测点；缺测或样本不足的点不绘制"));
+  assert.ok(texts.includes("清理期间"));
+  assert.ok(texts.includes("空闲参考"));
+  assert.ok(texts.includes("高背景场景下，三路请求在清理期与空闲期的 P95（ms）。"));
+  assert.equal(texts.filter((text) => text === "高背景 / 3 轮").length, 3);
+  assert.ok(texts.includes("仅绘制达到样本门槛的实测点（≥3 轮，每轮 ≥20 个样本）；"));
+  assert.ok(texts.includes("缺测或样本不足的点不绘制。"));
 
-  for (const label of ["48 ms", "6 ms", "34 ms", "5 ms", "56 ms", "8 ms", "96 ms", "122 ms", "11 ms", "108 ms"]) {
+  for (const label of ["48 ms", "6.2 ms", "34 ms", "4.8 ms", "56 ms", "7.5 ms", "96 ms", "8.1 ms", "122 ms", "11 ms", "108 ms"]) {
     assert.ok(texts.includes(label), `图二缺少有效直标 ${label}`);
   }
   // 1000 档清理进度查询整体缺测；2000 档活动侧样本不足、空闲侧不足、仅两轮。
@@ -438,20 +451,28 @@ test("图三：版本标签、配对筛选、中位数与范围", () => {
 
   assert.ok(texts.includes("v2.1.2 逐条删除"));
   assert.ok(texts.includes("v3.0.2 批量删除"));
-  assert.ok(texts.includes("v2.1.2 逐条"));
-  assert.ok(texts.includes("v3.0.2 批量"));
+  assert.equal(texts.filter((text) => text === "v2.1.2 逐条删除").length, 4);
+  assert.equal(texts.filter((text) => text === "v3.0.2 批量删除").length, 4);
 
-  const headers = texts.filter((text) => text.includes("个会话") && text.includes("n="));
+  const headers = texts.filter((text) => /^\d+ 个会话$/.test(text));
   assert.deepEqual(headers, [
-    "200 个会话 · 约 1 GB · n=3",
-    "500 个会话 · 约 3 GB · n=3",
-    "1000 个会话 · 约 5 GB · n=3",
+    "200 个会话",
+    "500 个会话",
+    "1000 个会话",
   ]);
-  assert.ok(!texts.includes("2000 个会话 · 约 10 GB · n=3"), "新版缺测档不应绘制");
+  assert.deepEqual(
+    texts.filter((text) => text.includes("/ n=3")),
+    ["约 1 GB / n=3", "约 3 GB / n=3", "约 5 GB / n=3"],
+  );
+  assert.equal(texts.filter((text) => text.includes("/ n=3")).length, 3);
+  assert.ok(!texts.includes("2000 个会话"), "新版缺测档不应绘制");
   assert.ok(!texts.some((text) => text.startsWith("3000 个会话")), "仅两轮的档位不应绘制");
 
   for (const label of ["9.2 s", "3.1 s", "20.0 s", "8.0 s", "48.7 s", "16.8 s"]) {
     assert.ok(texts.includes(label), `图三缺少中位数直标 ${label}`);
+  }
+  for (const label of ["8.6–10.1 s", "2.9–3.4 s", "19.0–21.0 s", "7.5–8.5 s", "45.2–52.4 s", "15.6–18.2 s"]) {
+    assert.ok(texts.includes(label), `图三缺少区间直标 ${label}`);
   }
   assert.equal(texts.filter((text) => /^\d+\.\d s$/.test(text)).length, 6);
   assert.ok(!texts.some((text) => /预测/.test(text)), "图三不应包含预测点");
@@ -512,16 +533,19 @@ test("浅色与深色共享几何和文本，仅令牌颜色不同", () => {
     for (const name of Object.keys(CHART_TITLES)) {
       for (const color of hexColors(files[`${name}.${themeName}.svg`])) used.add(color);
     }
-    assert.deepEqual([...used].sort(), Object.values(EXPECTED_THEMES[themeName]).map((color) => color.toUpperCase()).sort());
+    assert.deepEqual([...used].sort(), uniqueThemeColors(EXPECTED_THEMES[themeName]));
   }
 });
 
 test("文本与数据标记对比度达到门槛", () => {
   for (const theme of Object.values(EXPECTED_THEMES)) {
-    assert.ok(contrastRatio(theme.text, theme.bg) >= 4.5, "主要文本对比度不足 4.5:1");
-    assert.ok(contrastRatio(theme.muted, theme.bg) >= 4.5, "次要文本对比度不足 4.5:1");
-    for (const token of ["series1", "series2", "idle", "interval"]) {
-      assert.ok(contrastRatio(theme[token], theme.bg) >= 3, `${token} 相对背景不足 3:1`);
+    for (const bg of ["paper", "panel"]) {
+      assert.ok(contrastRatio(theme.ink, theme[bg]) >= 4.5, `主要文本在 ${bg} 上对比度不足 4.5:1`);
+      assert.ok(contrastRatio(theme.ink2, theme[bg]) >= 4.5, `次要文本在 ${bg} 上对比度不足 4.5:1`);
+      assert.ok(contrastRatio(theme.muted, theme[bg]) >= 4.5, `说明文本在 ${bg} 上对比度不足 4.5:1`);
+      for (const token of ["series1", "series2", "idle", "interval"]) {
+        assert.ok(contrastRatio(theme[token], theme[bg]) >= 3, `${token} 相对 ${bg} 不足 3:1`);
+      }
     }
   }
 });
@@ -593,7 +617,7 @@ test("缺测与样本不足：缺失的点省略而不补零，并跳过整档�
   const files = renderCharts(summary);
 
   const cleanupTexts = textContents(files["cleanup-timing.light.svg"]);
-  assert.ok(!cleanupTexts.some((text) => text.endsWith(" ms")), "列表消失缺测时不应出现毫秒直标");
+  assert.ok(!cleanupTexts.some((text) => /\d ms†?$/.test(text)), "列表消失缺测时不应出现毫秒直标");
   assert.ok(cleanupTexts.includes("2.5 s"));
   assert.ok(cleanupTexts.includes("2.3–2.7 s"));
   assert.ok(cleanupTexts.includes("n=3"));
@@ -612,11 +636,12 @@ test("缺测与样本不足：缺失的点省略而不补零，并跳过整档�
 
   const comparisonTexts = textContents(files["version-comparison.light.svg"]);
   assert.deepEqual(
-    comparisonTexts.filter((text) => text.includes("个会话") && text.includes("n=")),
-    ["100 个会话 · 约 500 MB · n=3"],
+    comparisonTexts.filter((text) => /^\d+ 个会话$/.test(text)),
+    ["100 个会话"],
   );
-  assert.ok(!comparisonTexts.includes("200 个会话 · 约 1 GB · n=3"));
-  assert.ok(!comparisonTexts.includes("300 个会话 · 约 1 GB · n=3"));
+  assert.ok(comparisonTexts.includes("约 500 MB / n=3"));
+  assert.ok(!comparisonTexts.includes("200 个会话"));
+  assert.ok(!comparisonTexts.includes("300 个会话"));
   assert.ok(comparisonTexts.includes("9.0 s"));
   assert.ok(comparisonTexts.includes("3.0 s"));
 });
