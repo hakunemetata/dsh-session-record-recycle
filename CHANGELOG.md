@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Add a reproducible synthetic-data stress benchmark for the recycle bin:
+  `scripts/stress-recycle.mjs` measures manual clear and cleanup-time
+  responsiveness, `scripts/stress-history.mjs` compares the published
+  v2.1.2 and v3.0.2 cleanup flows, and `scripts/render-benchmark-charts.mjs`
+  renders deterministic light/dark SVG charts from the public summary.
+- Publish baseline performance data in `assets/benchmark/summary.json`,
+  `docs/BENCHMARK.md` and the README「性能实测」section, with guard tests for
+  summary schema, chart determinism, package contents and user-facing wording.
+
 ## [3.0.2] - 2026-12-31
 
 ### Changed

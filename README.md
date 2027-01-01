@@ -16,6 +16,50 @@ dsh plugin --profile <name> add dsh-session-record-recycle
 
 **升级会保留回收站。** 禁用或卸载前，建议使用插件详情页的「禁用选项」/「卸载选项」，在保留数据、恢复会话或二次确认后永久删除之间选择；直接使用 DSH 原生按钮、CLI、更新或重载同样保留回收站数据，重新安装并启用后仍可继续处理。
 
+## 性能实测
+
+以下结果来自当前已发布版本逻辑（v3.0.2，commit `a44608f`，与 v3.0.2 仅差一行测试）在同一台参考机上的合成数据压测。合成数据、临时隔离目录，非真实 DSH profile。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/cleanup-timing.dark.svg">
+  <img src="assets/benchmark/cleanup-timing.light.svg" alt="不同会话规模下列表消失及空间释放所需时间">
+</picture>
+
+图 1：确认后会话从列表消失（P50 / P95），以及后台清理完成、空间释放的中位数与最短–最长范围。
+
+| 场景 | 会话数 | 数据量 | 列表消失 P95 | 空间释放中位数（最短–最长） | 清理期间响应 P95 |
+| --- | --- | --- | --- | --- | --- |
+| 清空（标准日志） | 20 | 约 100 MB | 61 ms | 0.6 s（0.5–0.7） | 见下方响应对照 |
+| 清空（标准日志） | 200 | 约 1 GB | 88 ms | 4.9 s（4.8–5.5） | 见下方响应对照 |
+| 清空（标准日志） | 1000 | 约 5 GB | 175 ms | 30.0 s（29.7–30.1） | 见下方响应对照 |
+| 清空（标准日志） | 2000 | 约 10 GB | 286 ms | 76.5 s（75.3–77.3） | 见下方响应对照 |
+
+清理期间响应（高背景对照：10000 个存活会话与 2000 份 storage JSON；每档 3 轮；数值为 P95，单位 ms）：
+
+| 会话数 | 数据量 | 会话操作预览（空闲→清理） | 清理进度查询（空闲→清理） | 回收站列表刷新（空闲→清理） |
+| --- | --- | --- | --- | --- |
+| 200 | 约 1 GB | 10.4 → 10.1 | 10.3 → 10.9 | 10.5 → 10.8 |
+| 1000 | 约 5 GB | 12.9 → 16.5 | 12.4 → 17.4 | 12.9 → 17.4 |
+| 2000 | 约 10 GB | 18.1 → 24.1 | 18.0 → 26.0 | 18.6 → 27.0 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/responsiveness.dark.svg">
+  <img src="assets/benchmark/responsiveness.light.svg" alt="清理期间 DSH 操作与状态查询的 P95 响应时间及同轮空闲基线">
+</picture>
+
+图 2：高背景场景下，清理期间与空闲参考的三路 P95 响应时间。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/version-comparison.dark.svg">
+  <img src="assets/benchmark/version-comparison.light.svg" alt="v2.1.2 逐条删除与 v3.0.2 批量删除的总耗时对比">
+</picture>
+
+图 3：历史版本对照：v2.1.2 逐条删除与 v3.0.2 批量删除，从发起到全部清理完成的中位数与最短–最长范围。
+
+共享图片保留 100%，误删 0，残留 0；崩溃恢复与迁移由现有测试集覆盖并通过。
+
+实测日期 2027-01-01 · 插件版本 v3.0.2（commit `a44608f5eeecc223ffe9e81420f889416f1fbb89`） · macOS 27.3.0 arm64 / Apple M4 × 10 逻辑核 / APFS SSD · Node v24.22.3 · zstd 1.5.7 原生多帧流式 · seed 20261231 · 大档每档 3 轮并预热，20 条档 120 次独立确认。复现命令：`node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD`；方法与限制见 [docs/BENCHMARK.md](docs/BENCHMARK.md)。
+
 ## 核心能力
 
 - **移入与恢复**：在会话行右键（或点「…」）选择「移入回收站…」，确认后整组移入；可单项恢复，也可勾选条目批量恢复。当前会话与递归 `subagent` 后代一并处理，`fork`、`side`、`rewind` 不会被当作后代连带。

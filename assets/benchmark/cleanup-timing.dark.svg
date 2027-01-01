@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="1130" viewBox="0 0 860 1130" role="img" aria-labelledby="chart-title chart-desc">
+<title id="chart-title">列表消失与空间释放</title>
+<desc id="chart-desc">不同会话规模下，确认删除后条目从列表消失的 P50 与 P95 时间，以及后台清理完成后空间释放的中位数与最短–最长范围；展示取整，判定使用原始精度。</desc>
+<rect width="860" height="1130" fill="#111827"/>
+<text x="48" y="64" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="48" font-weight="700" fill="#F3F4F6" text-anchor="start">列表消失与空间释放</text>
+<circle cx="58" cy="106" r="10" fill="#73B9FF"/>
+<text x="80" y="118" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="start">P50</text>
+<polygon points="196,94 208,106 196,118 184,106" fill="#FFB36B"/>
+<text x="220" y="118" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="start">P95</text>
+<text x="48" y="174" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="38" font-weight="700" fill="#F3F4F6" text-anchor="start">列表消失（ms）</text>
+<line x1="120" y1="500" x2="812" y2="500" stroke="#475569" stroke-width="2"/>
+<text x="108" y="512" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">0</text>
+<line x1="120" y1="410" x2="812" y2="410" stroke="#475569" stroke-width="2"/>
+<text x="108" y="422" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">100</text>
+<line x1="120" y1="320" x2="812" y2="320" stroke="#475569" stroke-width="2"/>
+<text x="108" y="332" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">200</text>
+<line x1="120" y1="230" x2="812" y2="230" stroke="#475569" stroke-width="2"/>
+<text x="108" y="242" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">300</text>
+<text x="206.5" y="427.54" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#FFB36B" text-anchor="middle">61 ms</text>
+<polygon points="206.5,433.54 218.5,445.54 206.5,457.54 194.5,445.54" fill="#FFB36B"/>
+<circle cx="206.5" cy="450.38" r="10" fill="#73B9FF"/>
+<text x="206.5" y="494.38" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">55 ms</text>
+<text x="379.5" y="402.97" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#FFB36B" text-anchor="middle">88 ms</text>
+<polygon points="379.5,408.97 391.5,420.97 379.5,432.97 367.5,420.97" fill="#FFB36B"/>
+<circle cx="379.5" cy="426.34" r="10" fill="#73B9FF"/>
+<text x="379.5" y="470.34" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">82 ms</text>
+<text x="552.5" y="324.38" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#FFB36B" text-anchor="middle">175 ms</text>
+<polygon points="552.5,330.38 564.5,342.38 552.5,354.38 540.5,342.38" fill="#FFB36B"/>
+<circle cx="552.5" cy="345.36" r="10" fill="#73B9FF"/>
+<text x="552.5" y="389.36" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">172 ms</text>
+<text x="725.5" y="225.01" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#FFB36B" text-anchor="middle">286 ms</text>
+<polygon points="725.5,231.01 737.5,243.01 725.5,255.01 713.5,243.01" fill="#FFB36B"/>
+<circle cx="725.5" cy="243.91" r="10" fill="#73B9FF"/>
+<text x="725.5" y="287.91" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">285 ms</text>
+<text x="48" y="612" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="38" font-weight="700" fill="#F3F4F6" text-anchor="start">空间释放完成（s）</text>
+<circle cx="510" cy="600" r="10" fill="#73B9FF"/>
+<text x="532" y="612" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="start">中位数</text>
+<line x1="660" y1="600" x2="704" y2="600" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="660" y1="590" x2="660" y2="610" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="704" y1="590" x2="704" y2="610" stroke="#B5C3D2" stroke-width="5"/>
+<text x="718" y="612" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="start">范围</text>
+<line x1="120" y1="900" x2="812" y2="900" stroke="#475569" stroke-width="2"/>
+<text x="108" y="912" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">0</text>
+<line x1="120" y1="841.5" x2="812" y2="841.5" stroke="#475569" stroke-width="2"/>
+<text x="108" y="853.5" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">20</text>
+<line x1="120" y1="783" x2="812" y2="783" stroke="#475569" stroke-width="2"/>
+<text x="108" y="795" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">40</text>
+<line x1="120" y1="724.5" x2="812" y2="724.5" stroke="#475569" stroke-width="2"/>
+<text x="108" y="736.5" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">60</text>
+<line x1="120" y1="666" x2="812" y2="666" stroke="#475569" stroke-width="2"/>
+<text x="108" y="678" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="end">80</text>
+<line x1="206.5" y1="898.02" x2="206.5" y2="898.48" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="196.5" y1="898.48" x2="216.5" y2="898.48" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="196.5" y1="898.02" x2="216.5" y2="898.02" stroke="#B5C3D2" stroke-width="5"/>
+<circle cx="206.5" cy="898.31" r="10" fill="#73B9FF"/>
+<text x="206.5" y="880.31" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">0.6 s</text>
+<text x="206.5" y="942.48" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="middle">0.5–0.7 s</text>
+<line x1="379.5" y1="884.06" x2="379.5" y2="886.04" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="369.5" y1="886.04" x2="389.5" y2="886.04" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="369.5" y1="884.06" x2="389.5" y2="884.06" stroke="#B5C3D2" stroke-width="5"/>
+<circle cx="379.5" cy="885.66" r="10" fill="#73B9FF"/>
+<text x="379.5" y="867.66" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">4.9 s</text>
+<text x="379.5" y="930.04" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="middle">4.8–5.5 s</text>
+<line x1="552.5" y1="811.97" x2="552.5" y2="812.99" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="542.5" y1="812.99" x2="562.5" y2="812.99" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="542.5" y1="811.97" x2="562.5" y2="811.97" stroke="#B5C3D2" stroke-width="5"/>
+<circle cx="552.5" cy="812.25" r="10" fill="#73B9FF"/>
+<text x="552.5" y="794.25" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">30.0 s</text>
+<text x="552.5" y="856.99" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="middle">29.7–30.1 s</text>
+<line x1="725.5" y1="673.83" x2="725.5" y2="679.7" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="715.5" y1="679.7" x2="735.5" y2="679.7" stroke="#B5C3D2" stroke-width="5"/>
+<line x1="715.5" y1="673.83" x2="735.5" y2="673.83" stroke="#B5C3D2" stroke-width="5"/>
+<circle cx="725.5" cy="676.35" r="10" fill="#73B9FF"/>
+<text x="725.5" y="658.35" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="600" fill="#73B9FF" text-anchor="middle">76.5 s</text>
+<text x="725.5" y="723.7" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#CBD5E1" text-anchor="middle">75.3–77.3 s</text>
+<text x="206.5" y="1005" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="middle">20</text>
+<text x="206.5" y="1044" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="32" font-weight="400" fill="#CBD5E1" text-anchor="middle">n=120</text>
+<text x="379.5" y="1005" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="middle">200</text>
+<text x="379.5" y="1044" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="32" font-weight="400" fill="#CBD5E1" text-anchor="middle">n=3</text>
+<text x="552.5" y="1005" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="middle">1000</text>
+<text x="552.5" y="1044" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="32" font-weight="400" fill="#CBD5E1" text-anchor="middle">n=3</text>
+<text x="725.5" y="1005" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="36" font-weight="400" fill="#F3F4F6" text-anchor="middle">2000</text>
+<text x="725.5" y="1044" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="32" font-weight="400" fill="#CBD5E1" text-anchor="middle">n=3</text>
+<text x="48" y="1098" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="400" fill="#CBD5E1" text-anchor="start">大档 n=3，P95 为低样本描述值；展示取整，判定用原始精度</text>
+</svg>
