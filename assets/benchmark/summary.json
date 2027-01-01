@@ -1,0 +1,307 @@
+{
+  "schemaVersion": 1,
+  "recipeId": "p3-v1",
+  "measuredOn": "2027-01-01",
+  "seed": 20261231,
+  "repeat": 3,
+  "command": "node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD",
+  "target": {
+    "version": "3.0.2",
+    "sha": "a44608f5eeecc223ffe9e81420f889416f1fbb89"
+  },
+  "environment": {
+    "os": "Darwin 27.3.0 arm64",
+    "cpu": "Apple M4 × 10 逻辑核",
+    "disk": "APFS SSD · 4096 B 块",
+    "node": "v24.22.3",
+    "zstd": {
+      "library": "1.5.7",
+      "streamApi": true,
+      "multiFrameStream": true,
+      "pluginPath": "native"
+    },
+    "kernelRelease": "27.3.0"
+  },
+  "cases": [
+    {
+      "id": "clear-20",
+      "sessions": 20,
+      "inputBytes": 100001020,
+      "visibleMs": {
+        "n": 120,
+        "p50": 55.13,
+        "p95": 60.51,
+        "p99": 69.45
+      },
+      "releaseMs": {
+        "n": 120,
+        "median": 576.43,
+        "min": 520.66,
+        "max": 677
+      },
+      "extraPeakRssBytes": {
+        "n": 120,
+        "median": 21839872,
+        "max": 23658496
+      }
+    },
+    {
+      "id": "clear-200",
+      "sessions": 200,
+      "inputBytes": 1000021220,
+      "visibleMs": {
+        "n": 3,
+        "p50": 81.84,
+        "p95": 87.81,
+        "p99": null
+      },
+      "releaseMs": {
+        "n": 3,
+        "median": 4901.15,
+        "min": 4772.18,
+        "max": 5450.74
+      },
+      "extraPeakRssBytes": {
+        "n": 3,
+        "median": 80068608,
+        "max": 84328448
+      }
+    },
+    {
+      "id": "clear-1000",
+      "sessions": 1000,
+      "inputBytes": 5000080420,
+      "visibleMs": {
+        "n": 3,
+        "p50": 171.82,
+        "p95": 175.13,
+        "p99": null
+      },
+      "releaseMs": {
+        "n": 3,
+        "median": 30001.07,
+        "min": 29748.42,
+        "max": 30096.39
+      },
+      "extraPeakRssBytes": {
+        "n": 3,
+        "median": 106430464,
+        "max": 168083456
+      }
+    },
+    {
+      "id": "clear-2000",
+      "sessions": 2000,
+      "inputBytes": 10000154420,
+      "visibleMs": {
+        "n": 3,
+        "p50": 284.54,
+        "p95": 285.55,
+        "p99": null
+      },
+      "releaseMs": {
+        "n": 3,
+        "median": 76460.17,
+        "min": 75317.71,
+        "max": 77322.98
+      },
+      "extraPeakRssBytes": {
+        "n": 3,
+        "median": 204292096,
+        "max": 208945152
+      }
+    }
+  ],
+  "responseCases": [
+    {
+      "id": "response-200-high",
+      "sessions": 200,
+      "background": "high",
+      "previewMs": {
+        "idleP95": 10.4,
+        "activeP95": 10.05,
+        "idleN": 126,
+        "activeN": 998,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          10.11,
+          10.05,
+          10
+        ]
+      },
+      "cleanupStatusMs": {
+        "idleP95": 10.28,
+        "activeP95": 10.94,
+        "idleN": 126,
+        "activeN": 998,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          11.43,
+          10.94,
+          9.81
+        ]
+      },
+      "stateMs": {
+        "idleP95": 10.54,
+        "activeP95": 10.77,
+        "idleN": 126,
+        "activeN": 998,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          10.77,
+          10.62,
+          11.32
+        ]
+      }
+    },
+    {
+      "id": "response-1000-high",
+      "sessions": 1000,
+      "background": "high",
+      "previewMs": {
+        "idleP95": 12.87,
+        "activeP95": 16.46,
+        "idleN": 126,
+        "activeN": 5770,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          16.37,
+          16.46,
+          16.94
+        ]
+      },
+      "cleanupStatusMs": {
+        "idleP95": 12.43,
+        "activeP95": 17.43,
+        "idleN": 126,
+        "activeN": 5770,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          17.43,
+          17.13,
+          17.62
+        ]
+      },
+      "stateMs": {
+        "idleP95": 12.9,
+        "activeP95": 17.38,
+        "idleN": 126,
+        "activeN": 5770,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          17.83,
+          17.06,
+          17.38
+        ]
+      }
+    },
+    {
+      "id": "response-2000-high",
+      "sessions": 2000,
+      "background": "high",
+      "previewMs": {
+        "idleP95": 18.14,
+        "activeP95": 24.07,
+        "idleN": 126,
+        "activeN": 14247,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          23.73,
+          25.68,
+          24.07
+        ]
+      },
+      "cleanupStatusMs": {
+        "idleP95": 18.03,
+        "activeP95": 25.96,
+        "idleN": 126,
+        "activeN": 14246,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          24.4,
+          26.75,
+          25.96
+        ]
+      },
+      "stateMs": {
+        "idleP95": 18.56,
+        "activeP95": 26.98,
+        "idleN": 126,
+        "activeN": 14244,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          24.47,
+          27.35,
+          26.98
+        ]
+      }
+    }
+  ],
+  "comparison": {
+    "old": {
+      "version": "2.1.2",
+      "sha": "ba94160f3da0a77e27692624911fbd4272ddfa05"
+    },
+    "new": {
+      "version": "3.0.2",
+      "sha": "0799b5a68defce31bc9763877b635c9ee26c3e14"
+    },
+    "cases": [
+      {
+        "sessions": 200,
+        "inputBytes": 1000021220,
+        "oldTotalMs": {
+          "n": 3,
+          "median": 9249.78,
+          "min": 9189.51,
+          "max": 9295.15
+        },
+        "newTotalMs": {
+          "n": 3,
+          "median": 4761.29,
+          "min": 4759.6,
+          "max": 4959.71
+        }
+      },
+      {
+        "sessions": 1000,
+        "inputBytes": 5000080420,
+        "oldTotalMs": {
+          "n": 3,
+          "median": 43582.47,
+          "min": 43374.92,
+          "max": 44625.61
+        },
+        "newTotalMs": {
+          "n": 3,
+          "median": 30243.34,
+          "min": 29340.85,
+          "max": 30345.69
+        }
+      },
+      {
+        "sessions": 2000,
+        "inputBytes": 10000154420,
+        "oldTotalMs": {
+          "n": 3,
+          "median": 96264.99,
+          "min": 95064.12,
+          "max": 97846.09
+        },
+        "newTotalMs": {
+          "n": 3,
+          "median": 74950.05,
+          "min": 74753.05,
+          "max": 77761.02
+        }
+      }
+    ]
+  },
+  "correctness": {
+    "wrongDeletions": 0,
+    "sharedImageRetentionPct": 100,
+    "targetResidue": 0,
+    "crashRecovery": null,
+    "migration": null
+  }
+}

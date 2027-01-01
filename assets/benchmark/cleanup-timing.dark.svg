@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="1002" viewBox="0 0 860 1002" role="img" aria-labelledby="chart-title chart-desc" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+<title id="chart-title">列表消失与空间释放</title>
+<desc id="chart-desc">确认后条目从列表消失的 P50 与 P95，以及后台清理完成后空间释放的中位数与最短–最长范围。大档 n=3 时 P95 为低样本描述值。列表消失毫秒值展示取整，判定按原始记录（0.01 ms）。</desc>
+<rect x="0" y="0" width="860" height="1002" fill="#161B21"/>
+<rect x="36" y="132" width="788" height="834" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<text x="36" y="68" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="38" fill="#F2F4F6" font-weight="600" letter-spacing="0.5">列表消失与空间释放</text>
+<text x="36" y="102" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#C8D0DA">确认后列表多久消失，后台清理完成后空间何时释放。</text>
+<text x="804" y="60" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#94A0AE" text-anchor="end">版本 v3.0.2</text>
+<text x="804" y="84" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#94A0AE" text-anchor="end">实测 2027-01-01</text>
+<rect x="36" y="132" width="788" height="108" fill="#13181E" rx="8"/>
+<rect x="36" y="228" width="788" height="12" fill="#13181E"/>
+<line x1="36" y1="240" x2="824" y2="240" stroke="#333D49" stroke-width="1"/>
+<line x1="120" y1="132" x2="120" y2="240" stroke="#333D49" stroke-width="1"/>
+<line x1="120" y1="240" x2="120" y2="856" stroke="#333D49" stroke-width="1"/>
+<line x1="290.5" y1="132" x2="290.5" y2="240" stroke="#333D49" stroke-width="1"/>
+<line x1="290.5" y1="240" x2="290.5" y2="856" stroke="#333D49" stroke-width="1"/>
+<line x1="461" y1="132" x2="461" y2="240" stroke="#333D49" stroke-width="1"/>
+<line x1="461" y1="240" x2="461" y2="856" stroke="#333D49" stroke-width="1"/>
+<line x1="631.5" y1="132" x2="631.5" y2="240" stroke="#333D49" stroke-width="1"/>
+<line x1="631.5" y1="240" x2="631.5" y2="856" stroke="#333D49" stroke-width="1"/>
+<line x1="802" y1="132" x2="802" y2="240" stroke="#333D49" stroke-width="1"/>
+<line x1="802" y1="240" x2="802" y2="856" stroke="#333D49" stroke-width="1"/>
+<text x="205.25" y="172" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="31" fill="#F2F4F6" font-weight="600" text-anchor="middle">20</text>
+<text x="205.25" y="194" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE" text-anchor="middle">个会话</text>
+<text x="205.25" y="218" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA" text-anchor="middle">约 100 MB</text>
+<text x="205.25" y="236" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#94A0AE" text-anchor="middle">n=120</text>
+<text x="375.75" y="172" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="31" fill="#F2F4F6" font-weight="600" text-anchor="middle">200</text>
+<text x="375.75" y="194" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE" text-anchor="middle">个会话</text>
+<text x="375.75" y="218" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA" text-anchor="middle">约 1 GB</text>
+<text x="375.75" y="236" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#94A0AE" text-anchor="middle">n=3</text>
+<text x="546.25" y="172" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="31" fill="#F2F4F6" font-weight="600" text-anchor="middle">1000</text>
+<text x="546.25" y="194" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE" text-anchor="middle">个会话</text>
+<text x="546.25" y="218" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA" text-anchor="middle">约 5 GB</text>
+<text x="546.25" y="236" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#94A0AE" text-anchor="middle">n=3</text>
+<text x="716.75" y="172" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="31" fill="#F2F4F6" font-weight="600" text-anchor="middle">2000</text>
+<text x="716.75" y="194" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE" text-anchor="middle">个会话</text>
+<text x="716.75" y="218" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA" text-anchor="middle">约 10 GB</text>
+<text x="716.75" y="236" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#94A0AE" text-anchor="middle">n=3</text>
+<text x="56" y="282" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="26" fill="#F2F4F6" font-weight="600">列表消失</text>
+<text x="168" y="282" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#94A0AE">ms</text>
+<circle cx="645" cy="276" r="4" fill="#7BB6F2"/><text x="660" y="282" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA">P50</text>
+<polygon points="737,271.6 741.4,276 737,280.4 732.6,276" fill="#F0B35C"/><text x="752" y="282" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA">P95</text>
+<text x="108" y="546" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">0</text>
+<line x1="120" y1="468.6666666666667" x2="802" y2="468.6666666666667" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="474.67" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">100</text>
+<line x1="120" y1="397.33333333333337" x2="802" y2="397.33333333333337" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="403.33" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">200</text>
+<line x1="120" y1="326" x2="802" y2="326" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="332" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">300</text>
+<line x1="120" y1="540" x2="802" y2="540" stroke="#5A6878" stroke-width="1.2"/>
+<line x1="205.25" y1="496.8362" x2="205.25" y2="500.67393333333337" stroke="#556477" stroke-width="1.5"/>
+<polygon points="205.25,488.8362 213.25,496.8362 205.25,504.8362 197.25,496.8362" fill="#F0B35C"/>
+<circle cx="205.25" cy="500.67393333333337" r="5.8" fill="#7BB6F2"/>
+<polygon points="170.25,467.63620000000003 174.45,471.8362 170.25,476.0362 166.05,471.8362" fill="#F0B35C"/><text x="178.25" y="477.84" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#F0B35C" font-weight="500">61 ms</text>
+<circle cx="170.25" cy="524.6739333333334" r="3.6" fill="#7BB6F2"/><text x="178.25" y="530.67" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">55 ms</text>
+<line x1="375.75" y1="477.3622" x2="375.75" y2="481.62080000000003" stroke="#556477" stroke-width="1.5"/>
+<polygon points="375.75,469.3622 383.75,477.3622 375.75,485.3622 367.75,477.3622" fill="#F0B35C"/>
+<circle cx="375.75" cy="481.62080000000003" r="5.8" fill="#7BB6F2"/>
+<polygon points="334.15,448.1622 338.34999999999997,452.3622 334.15,456.56219999999996 329.95,452.3622" fill="#F0B35C"/><text x="342.15" y="458.36" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#F0B35C" font-weight="500">88 ms†</text>
+<circle cx="340.75" cy="505.62080000000003" r="3.6" fill="#7BB6F2"/><text x="348.75" y="511.62" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">82 ms</text>
+<polygon points="546.25,407.07393333333334 554.25,415.07393333333334 546.25,423.07393333333334 538.25,415.07393333333334" fill="#F0B35C"/>
+<circle cx="546.25" cy="417.43506666666667" r="5.8" fill="#7BB6F2"/>
+<polygon points="498.05,385.87393333333335 502.25,390.07393333333334 498.05,394.27393333333333 493.85,390.07393333333334" fill="#F0B35C"/><text x="506.05" y="396.07" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#F0B35C" font-weight="500">175 ms†</text>
+<circle cx="504.65" cy="441.43506666666667" r="3.6" fill="#7BB6F2"/><text x="512.65" y="447.44" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">172 ms</text>
+<polygon points="716.75,328.30766666666665 724.75,336.30766666666665 716.75,344.30766666666665 708.75,336.30766666666665" fill="#F0B35C"/>
+<circle cx="716.75" cy="337.02813333333336" r="5.8" fill="#7BB6F2"/>
+<polygon points="668.55,307.10766666666666 672.75,311.30766666666665 668.55,315.50766666666664 664.3499999999999,311.30766666666665" fill="#F0B35C"/><text x="676.55" y="317.31" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#F0B35C" font-weight="500">286 ms†</text>
+<circle cx="675.15" cy="361.02813333333336" r="3.6" fill="#7BB6F2"/><text x="683.15" y="367.03" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">285 ms</text>
+<line x1="56" y1="574" x2="804" y2="574" stroke="#333D49" stroke-width="1"/>
+<text x="56" y="610" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="26" fill="#F2F4F6" font-weight="600">空间释放完成</text>
+<text x="220" y="610" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#94A0AE">s</text>
+<circle cx="645" cy="604" r="4" fill="#7BB6F2"/><text x="660" y="610" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA">中位数</text>
+<line x1="748" y1="604" x2="762" y2="604" stroke="#B5C1CE" stroke-width="1.5"/><line x1="748" y1="601" x2="748" y2="607" stroke="#B5C1CE" stroke-width="1.5"/><line x1="762" y1="601" x2="762" y2="607" stroke="#B5C1CE" stroke-width="1.5"/><text x="768" y="610" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#C8D0DA">范围</text>
+<text x="108" y="862" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">0</text>
+<line x1="120" y1="805" x2="802" y2="805" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="811" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">20</text>
+<line x1="120" y1="754" x2="802" y2="754" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="760" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">40</text>
+<line x1="120" y1="703" x2="802" y2="703" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="709" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">60</text>
+<line x1="120" y1="652" x2="802" y2="652" stroke="#333D49" stroke-width="1"/>
+<text x="108" y="658" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#94A0AE" text-anchor="end">80</text>
+<line x1="120" y1="856" x2="802" y2="856" stroke="#5A6878" stroke-width="1.2"/>
+<line x1="205.25" y1="854.27365" x2="205.25" y2="854.672317" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="199.25" y1="854.672317" x2="211.25" y2="854.672317" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="199.25" y1="854.27365" x2="211.25" y2="854.27365" stroke="#B5C1CE" stroke-width="1.6"/>
+<circle cx="205.25" cy="854.5301035" r="5.8" fill="#7BB6F2"/>
+<circle cx="170.25" cy="831.5301035" r="3.6" fill="#7BB6F2"/><text x="178.25" y="837.53" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">0.6 s</text>
+<text x="205.25" y="884.67" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#B5C1CE" text-anchor="middle">0.5–0.7 s</text>
+<line x1="375.75" y1="842.100613" x2="375.75" y2="843.830941" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="369.75" y1="843.830941" x2="381.75" y2="843.830941" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="369.75" y1="842.100613" x2="381.75" y2="842.100613" stroke="#B5C1CE" stroke-width="1.6"/>
+<circle cx="375.75" cy="843.5020675" r="5.8" fill="#7BB6F2"/>
+<circle cx="340.75" cy="820.5020675" r="3.6" fill="#7BB6F2"/><text x="348.75" y="826.5" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">4.9 s</text>
+<text x="375.75" y="873.83" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#B5C1CE" text-anchor="middle">4.8–5.5 s</text>
+<line x1="546.25" y1="779.2542055" x2="546.25" y2="780.141529" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="540.25" y1="780.141529" x2="552.25" y2="780.141529" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="540.25" y1="779.2542055" x2="552.25" y2="779.2542055" stroke="#B5C1CE" stroke-width="1.6"/>
+<circle cx="546.25" cy="779.4972715" r="5.8" fill="#7BB6F2"/>
+<circle cx="504.65" cy="756.4972715" r="3.6" fill="#7BB6F2"/><text x="512.65" y="762.5" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">30.0 s</text>
+<text x="546.25" y="810.14" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#B5C1CE" text-anchor="middle">29.7–30.1 s</text>
+<line x1="716.75" y1="658.826401" x2="716.75" y2="663.9398395" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="710.75" y1="663.9398395" x2="722.75" y2="663.9398395" stroke="#B5C1CE" stroke-width="1.6"/>
+<line x1="710.75" y1="658.826401" x2="722.75" y2="658.826401" stroke="#B5C1CE" stroke-width="1.6"/>
+<circle cx="716.75" cy="661.0265665" r="5.8" fill="#7BB6F2"/>
+<circle cx="675.15" cy="638.0265665" r="3.6" fill="#7BB6F2"/><text x="683.15" y="644.03" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#7BB6F2" font-weight="500">76.5 s</text>
+<text x="716.75" y="693.94" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#B5C1CE" text-anchor="middle">75.3–77.3 s</text>
+<text x="56" y="910" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE">† 大档 n=3，P95 为低样本描述值。</text>
+<text x="56" y="933" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE">列表消失毫秒值展示取整，判定按原始记录（0.01 ms）。</text>
+</svg>

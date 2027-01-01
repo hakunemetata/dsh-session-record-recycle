@@ -1,5 +1,36 @@
 # Changelog
 
+## [3.0.3] - 2027-01-01
+
+### Added
+
+- Add a reproducible synthetic-data stress benchmark for the recycle bin:
+  `scripts/stress-recycle.mjs` measures manual clear and cleanup-time
+  responsiveness, `scripts/stress-history.mjs` compares the published
+  v2.1.2 and v3.0.2 cleanup flows, and `scripts/render-benchmark-charts.mjs`
+  renders deterministic light/dark SVG charts from the public summary.
+- Publish baseline performance data in `assets/benchmark/summary.json`,
+  `docs/BENCHMARK.md` and the README「性能实测」section, with guard tests for
+  summary schema, chart determinism, package contents and user-facing wording.
+
+### Changed
+
+- Restyle the published benchmark charts in an instrument-panel design:
+  single hairline panels, measured values in tabular monospace, cool blue for
+  cleanup/new/typical values and amber for old/P95, in paired paper/graphite
+  light and dark themes.
+- Align benchmark chart value labels with their data markers: each value text
+  uses the same color as its point/bar, and range text matches the range line.
+  Document the rule in the benchmark chart spec and guard it in tests.
+
+### Fixed
+
+- Keep responsiveness connectors clear of the idle rings and add space between
+  the cleanup timing chart's release legend and its value labels.
+- Validate benchmark dates, environments, and both history sentinel field
+  names. Include history in the report CLI example and make the benchmark
+  reproduction steps work in Bash and zsh.
+
 ## [3.0.2] - 2026-12-31
 
 ### Changed
