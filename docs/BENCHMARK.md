@@ -104,7 +104,7 @@
 - 对比度：正文文字 ≥ 4.5:1，数据标记相对背景 ≥ 3:1；浅色/深色两套几何与文本完全一致，仅替换颜色令牌。
 - 文案：中文对外词汇；禁止出现 `manifest`、`journal`、`worker`、`epoch`、`subagent`、`清理组数`、`图片数量`；不出现绝对路径、用户名或 `示例数据` 水印；缺测/样本不足点不绘制、不补零、不外推。
 
-**守卫测试**（`test/benchmark-report.test.js`）要求正式摘要、六图及 README 实测段存在。测试校验摘要输入与历史配对、CLI 失败时不写出或覆盖、响应按轮采样门槛及公开命令脱敏。图表校验包括真实摘要逐字节重渲染、体积 8–20 KB、主题令牌与对比度、浅深几何一致、缺测省略、两套主题下数据文字与对应标记同色及图③备用位置、非法输入、禁用词和外部资源。README 守卫覆盖图引用、用词及主基线与工具来源的复现命令。打包守卫实际读取 `npm pack --dry-run --json --ignore-scripts` 的文件清单，要求包含 7 个 benchmark 资产与 `docs/DETAIL.md`、`docs/BENCHMARK.md`，并排除 `docs/design/`、`.benchmark/`、`scripts/` 和 `test/`。
+**守卫测试**（`test/benchmark-report.test.js`）要求正式摘要、六图及 README 实测段存在。测试校验摘要输入与历史配对、CLI 失败时不写出或覆盖、响应按轮采样门槛及公开命令脱敏。图表校验包括真实摘要逐字节重渲染、体积 8–20 KB、主题令牌与对比度、浅深几何一致、缺测省略、两套主题下数据文字与对应标记同色及图③备用位置、非法输入、禁用词和外部资源。README 守卫覆盖图引用、用词、产品截图位置及主基线与工具来源的复现命令。打包守卫实际读取 `npm pack --dry-run --json --ignore-scripts` 的文件清单，要求包含 7 个 benchmark 资产与 `docs/DETAIL.md`、`docs/BENCHMARK.md`，并排除 `docs/design/`、`.benchmark/`、`scripts/` 和 `test/`。
 
 ### 6. 产物与仓库规则
 

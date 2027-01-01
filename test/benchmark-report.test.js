@@ -1101,6 +1101,22 @@ test("README：性能实测段含三张双主题图、复现来源且无禁用�
   }
 });
 
+test("README：性能实测段位于其他产品截图之后，且不再包含单独的到期自动清理截图", () => {
+  const readme = fs.readFileSync(README_PATH, "utf8");
+  assert.ok(!readme.includes("assets/screenshot-retention.png"), "README 不应再包含到期自动清理单独截图");
+
+  const perfHeading = readme.indexOf("## 性能实测");
+  const trashImage = readme.indexOf("assets/screenshot-trash.png");
+  const deleteDialogImage = readme.indexOf("assets/screenshot-delete-dialog.png");
+  assert.ok(perfHeading >= 0 && trashImage >= 0 && deleteDialogImage >= 0, "README 缺少预期章节或产品截图");
+  const lastProductImage = Math.max(trashImage, deleteDialogImage);
+  assert.ok(perfHeading > lastProductImage, "性能实测段应位于其他产品图片之后");
+  assert.ok(
+    readme.indexOf("assets/benchmark/cleanup-timing.light.svg") > lastProductImage,
+    "压测图片应位于其他产品图片之后",
+  );
+});
+
 test("npm 打包保留发布文档和七个基准资产，排除内部材料", (t) => {
   const args = ["pack", "--dry-run", "--json", "--ignore-scripts"];
   const npmCli = process.env.npm_execpath;
