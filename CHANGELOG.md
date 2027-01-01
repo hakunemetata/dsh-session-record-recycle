@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.4] - 2027-01-01
+
+### Changed
+
+- README layout: move the「性能实测」section (benchmark charts and tables)
+  below the product sections so its charts follow the remaining product
+  screenshots, and remove the standalone expiry-cleanup settings screenshot
+  from the「到期自动清理」section.
+
 ## [3.0.3] - 2027-01-01
 
 ### Added
