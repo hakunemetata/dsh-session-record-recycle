@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="1214" viewBox="0 0 860 1214" role="img" aria-labelledby="chart-title chart-desc" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+<title id="chart-title">删除后多久消失、多久清完</title>
+<desc id="chart-desc">对比彻底删除后条目从回收站列表消失，以及后台删完文件的用时。</desc>
+<rect x="0" y="0" width="860" height="1214" fill="#161B21"/>
+<g font-size="16">
+<text x="36" y="65" fill="#F2F4F6" font-size="38" font-weight="600">删除后多久消失、多久清完</text>
+<text x="36" y="99" fill="#C8D0DA" font-size="20">点“彻底删除”后，多久从回收站列表消失？后台多久删完文件并完成清理？</text>
+<text x="54" y="130" fill="#C8D0DA">上个压测版本 v3.0.2 @ a44608f · 2027-01-01</text>
+<circle cx="41" cy="153" r="4" fill="#7BB6F2"/>
+<text x="54" y="159" fill="#C8D0DA">当前版本 v3.1.0 @ fb67541 · 2027-01-01</text>
+<rect x="37.5" y="120.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<rect x="36" y="180" width="788" height="216" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="181" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="207" fill="#F2F4F6" font-size="23" font-weight="600">20 个会话</text>
+<text x="241" y="206" fill="#C8D0DA">约 100 MB</text>
+<text x="804" y="206" fill="#94A0AE" text-anchor="end">n=120 → 120</text>
+<path d="M298 246V298M347 246V298M396 246V298M445 246V298" fill="none" stroke="#333D49"/>
+<text x="298" y="240" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="240" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="396" y="240" fill="#94A0AE" font-family="monospace" text-anchor="middle">200</text>
+<text x="445" y="240" fill="#94A0AE" font-family="monospace" text-anchor="middle">300</text>
+<text x="467" y="240" fill="#94A0AE" font-family="monospace">ms</text>
+<path d="M298 335V365M371.5 335V365M445 335V365" fill="none" stroke="#333D49"/>
+<text x="298" y="329" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="371.5" y="329" fill="#94A0AE" font-family="monospace" text-anchor="middle">50</text>
+<text x="445" y="329" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="467" y="329" fill="#94A0AE" font-family="monospace">s</text>
+<line x1="54" y1="307" x2="804" y2="307" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="263" fill="#F2F4F6" font-size="20">从列表消失 · 常见 P50</text>
+<line x1="325" y1="252" x2="324.7" y2="262" stroke="#556477" stroke-width="1"/>
+<rect x="321.5" y="248.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="324.7" cy="262" r="4" fill="#7BB6F2"/>
+<text x="556" y="263" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">55 ms</text>
+<text x="685" y="263" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">55 ms</text>
+<text x="573" y="263" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="263" fill="#C8D0DA" font-size="20" text-anchor="end">−1.1%</text>
+<text x="54" y="293" fill="#F2F4F6" font-size="20">从列表消失 · 较慢 P95</text>
+<line x1="327.6" y1="282" x2="327.3" y2="292" stroke="#556477" stroke-width="1"/>
+<rect x="324.1" y="278.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="327.3" cy="292" r="4" fill="#7BB6F2"/>
+<text x="556" y="293" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">61 ms</text>
+<text x="685" y="293" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">60 ms</text>
+<text x="573" y="293" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="293" fill="#C8D0DA" font-size="20" text-anchor="end">−1.3%</text>
+<text x="54" y="357" fill="#F2F4F6" font-size="20">后台删完文件 · 中位数</text>
+<line x1="298.8" y1="346" x2="298.5" y2="356" stroke="#556477" stroke-width="1"/>
+<path d="M298.8 343v6m0 -3H299m0 -3v6" fill="none" stroke="#F0B35C" stroke-width="1.5"/>
+<rect x="295.3" y="342.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<path d="M298.5 353v6m0 -3H298.6m0 -3v6" fill="none" stroke="#7BB6F2" stroke-width="1.5"/>
+<circle cx="298.5" cy="356" r="4" fill="#7BB6F2"/>
+<text x="556" y="357" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">0.6 s</text>
+<text x="685" y="357" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">0.4 s</text>
+<text x="573" y="357" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="357" fill="#C8D0DA" font-size="20" text-anchor="end">−37.6%</text>
+<text x="54" y="380" fill="#94A0AE">最快到最慢</text>
+<text x="556" y="380" fill="#F0B35C" font-family="monospace" text-anchor="end">0.5–0.7 s</text>
+<text x="685" y="380" fill="#7BB6F2" font-family="monospace" text-anchor="end">0.3–0.4 s</text>
+<rect x="36" y="408" width="788" height="216" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="409" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="435" fill="#F2F4F6" font-size="23" font-weight="600">200 个会话</text>
+<text x="241" y="434" fill="#C8D0DA">约 1 GB</text>
+<text x="804" y="434" fill="#94A0AE" text-anchor="end">n=3 → 3</text>
+<path d="M298 474V526M347 474V526M396 474V526M445 474V526" fill="none" stroke="#333D49"/>
+<text x="298" y="468" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="468" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="396" y="468" fill="#94A0AE" font-family="monospace" text-anchor="middle">200</text>
+<text x="445" y="468" fill="#94A0AE" font-family="monospace" text-anchor="middle">300</text>
+<text x="467" y="468" fill="#94A0AE" font-family="monospace">ms</text>
+<path d="M298 563V593M371.5 563V593M445 563V593" fill="none" stroke="#333D49"/>
+<text x="298" y="557" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="371.5" y="557" fill="#94A0AE" font-family="monospace" text-anchor="middle">50</text>
+<text x="445" y="557" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="467" y="557" fill="#94A0AE" font-family="monospace">s</text>
+<line x1="54" y1="535" x2="804" y2="535" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="491" fill="#F2F4F6" font-size="20">从列表消失 · 常见 P50</text>
+<line x1="338.1" y1="480" x2="337.2" y2="490" stroke="#556477" stroke-width="1"/>
+<rect x="334.6" y="476.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="337.2" cy="490" r="4" fill="#7BB6F2"/>
+<text x="556" y="491" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">82 ms</text>
+<text x="685" y="491" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">80 ms</text>
+<text x="573" y="491" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="491" fill="#C8D0DA" font-size="20" text-anchor="end">−2.2%</text>
+<text x="54" y="521" fill="#F2F4F6" font-size="20">从列表消失 · 较慢 P95</text>
+<line x1="341" y1="510" x2="337.3" y2="520" stroke="#556477" stroke-width="1"/>
+<rect x="337.5" y="506.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="337.3" cy="520" r="4" fill="#7BB6F2"/>
+<text x="556" y="521" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">88 ms†</text>
+<text x="685" y="521" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">80 ms†</text>
+<text x="573" y="521" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="521" fill="#C8D0DA" font-size="20" text-anchor="end">−8.7%</text>
+<text x="54" y="585" fill="#F2F4F6" font-size="20">后台删完文件 · 中位数</text>
+<line x1="305.2" y1="574" x2="301.6" y2="584" stroke="#556477" stroke-width="1"/>
+<path d="M305 571v6m0 -3H306m0 -3v6" fill="none" stroke="#F0B35C" stroke-width="1.5"/>
+<rect x="301.7" y="570.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<path d="M301.6 581v6m0 -3H301.7m0 -3v6" fill="none" stroke="#7BB6F2" stroke-width="1.5"/>
+<circle cx="301.6" cy="584" r="4" fill="#7BB6F2"/>
+<text x="556" y="585" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">4.9 s</text>
+<text x="685" y="585" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.5 s</text>
+<text x="573" y="585" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="585" fill="#C8D0DA" font-size="20" text-anchor="end">−49.3%</text>
+<text x="54" y="608" fill="#94A0AE">最快到最慢</text>
+<text x="556" y="608" fill="#F0B35C" font-family="monospace" text-anchor="end">4.8–5.5 s</text>
+<text x="685" y="608" fill="#7BB6F2" font-family="monospace" text-anchor="end">2.5–2.5 s</text>
+<rect x="36" y="636" width="788" height="216" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="637" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="663" fill="#F2F4F6" font-size="23" font-weight="600">1000 个会话</text>
+<text x="241" y="662" fill="#C8D0DA">约 5 GB</text>
+<text x="804" y="662" fill="#94A0AE" text-anchor="end">n=3 → 3</text>
+<path d="M298 702V754M347 702V754M396 702V754M445 702V754" fill="none" stroke="#333D49"/>
+<text x="298" y="696" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="696" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="396" y="696" fill="#94A0AE" font-family="monospace" text-anchor="middle">200</text>
+<text x="445" y="696" fill="#94A0AE" font-family="monospace" text-anchor="middle">300</text>
+<text x="467" y="696" fill="#94A0AE" font-family="monospace">ms</text>
+<path d="M298 791V821M371.5 791V821M445 791V821" fill="none" stroke="#333D49"/>
+<text x="298" y="785" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="371.5" y="785" fill="#94A0AE" font-family="monospace" text-anchor="middle">50</text>
+<text x="445" y="785" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="467" y="785" fill="#94A0AE" font-family="monospace">s</text>
+<line x1="54" y1="763" x2="804" y2="763" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="719" fill="#F2F4F6" font-size="20">从列表消失 · 常见 P50</text>
+<line x1="382.2" y1="708" x2="380.6" y2="718" stroke="#556477" stroke-width="1"/>
+<rect x="378.7" y="704.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="380.6" cy="718" r="4" fill="#7BB6F2"/>
+<text x="556" y="719" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">172 ms</text>
+<text x="685" y="719" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">169 ms</text>
+<text x="573" y="719" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="719" fill="#C8D0DA" font-size="20" text-anchor="end">−1.9%</text>
+<text x="54" y="749" fill="#F2F4F6" font-size="20">从列表消失 · 较慢 P95</text>
+<line x1="383.8" y1="738" x2="381.9" y2="748" stroke="#556477" stroke-width="1"/>
+<rect x="380.3" y="734.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="381.9" cy="748" r="4" fill="#7BB6F2"/>
+<text x="556" y="749" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">175 ms†</text>
+<text x="685" y="749" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">171 ms†</text>
+<text x="573" y="749" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="749" fill="#C8D0DA" font-size="20" text-anchor="end">−2.3%</text>
+<text x="54" y="813" fill="#F2F4F6" font-size="20">后台删完文件 · 中位数</text>
+<line x1="342.1" y1="802" x2="316" y2="812" stroke="#556477" stroke-width="1"/>
+<path d="M341.7 799v6m0 -3H342.2m0 -3v6" fill="none" stroke="#F0B35C" stroke-width="1.5"/>
+<rect x="338.6" y="798.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<path d="M315.9 809v6m0 -3H316.1m0 -3v6" fill="none" stroke="#7BB6F2" stroke-width="1.5"/>
+<circle cx="316" cy="812" r="4" fill="#7BB6F2"/>
+<text x="556" y="813" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">30.0 s</text>
+<text x="685" y="813" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">12.2 s</text>
+<text x="573" y="813" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="813" fill="#C8D0DA" font-size="20" text-anchor="end">−59.2%</text>
+<text x="54" y="836" fill="#94A0AE">最快到最慢</text>
+<text x="556" y="836" fill="#F0B35C" font-family="monospace" text-anchor="end">29.7–30.1 s</text>
+<text x="685" y="836" fill="#7BB6F2" font-family="monospace" text-anchor="end">12.2–12.3 s</text>
+<rect x="36" y="864" width="788" height="216" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="865" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="891" fill="#F2F4F6" font-size="23" font-weight="600">2000 个会话</text>
+<text x="241" y="890" fill="#C8D0DA">约 10 GB</text>
+<text x="804" y="890" fill="#94A0AE" text-anchor="end">n=3 → 3</text>
+<path d="M298 930V982M347 930V982M396 930V982M445 930V982" fill="none" stroke="#333D49"/>
+<text x="298" y="924" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="924" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="396" y="924" fill="#94A0AE" font-family="monospace" text-anchor="middle">200</text>
+<text x="445" y="924" fill="#94A0AE" font-family="monospace" text-anchor="middle">300</text>
+<text x="467" y="924" fill="#94A0AE" font-family="monospace">ms</text>
+<path d="M298 1019V1049M371.5 1019V1049M445 1019V1049" fill="none" stroke="#333D49"/>
+<text x="298" y="1013" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="371.5" y="1013" fill="#94A0AE" font-family="monospace" text-anchor="middle">50</text>
+<text x="445" y="1013" fill="#94A0AE" font-family="monospace" text-anchor="middle">100</text>
+<text x="467" y="1013" fill="#94A0AE" font-family="monospace">s</text>
+<line x1="54" y1="991" x2="804" y2="991" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="947" fill="#F2F4F6" font-size="20">从列表消失 · 常见 P50</text>
+<line x1="437.4" y1="936" x2="439.8" y2="946" stroke="#556477" stroke-width="1"/>
+<rect x="433.9" y="932.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="439.8" cy="946" r="4" fill="#7BB6F2"/>
+<text x="556" y="947" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">285 ms</text>
+<text x="685" y="947" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">289 ms</text>
+<text x="573" y="947" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="947" fill="#C8D0DA" font-size="20" text-anchor="end">+1.7%</text>
+<text x="54" y="977" fill="#F2F4F6" font-size="20">从列表消失 · 较慢 P95</text>
+<line x1="437.9" y1="966" x2="440.2" y2="976" stroke="#556477" stroke-width="1"/>
+<rect x="434.4" y="962.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="440.2" cy="976" r="4" fill="#7BB6F2"/>
+<text x="556" y="977" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">286 ms†</text>
+<text x="685" y="977" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">290 ms†</text>
+<text x="573" y="977" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="977" fill="#C8D0DA" font-size="20" text-anchor="end">+1.6%</text>
+<text x="54" y="1041" fill="#F2F4F6" font-size="20">后台删完文件 · 中位数</text>
+<line x1="410.4" y1="1030" x2="336.1" y2="1040" stroke="#556477" stroke-width="1"/>
+<path d="M408.7 1027v6m0 -3H411.7m0 -3v6" fill="none" stroke="#F0B35C" stroke-width="1.5"/>
+<rect x="406.9" y="1026.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<path d="M334.9 1037v6m0 -3H338.2m0 -3v6" fill="none" stroke="#7BB6F2" stroke-width="1.5"/>
+<circle cx="336.1" cy="1040" r="4" fill="#7BB6F2"/>
+<text x="556" y="1041" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">76.5 s</text>
+<text x="685" y="1041" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">25.9 s</text>
+<text x="573" y="1041" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1041" fill="#C8D0DA" font-size="20" text-anchor="end">−66.1%</text>
+<text x="54" y="1064" fill="#94A0AE">最快到最慢</text>
+<text x="556" y="1064" fill="#F0B35C" font-family="monospace" text-anchor="end">75.3–77.3 s</text>
+<text x="685" y="1064" fill="#7BB6F2" font-family="monospace" text-anchor="end">25.1–27.3 s</text>
+<text x="37" y="1108" fill="#94A0AE">P50（中位数）＝一半测量比它快；P95＝95% 的测量比它快。</text>
+<text x="37" y="1132" fill="#94A0AE">n 是测量次数。† 只测 3 次时，P95 就是最慢那次。</text>
+<text x="37" y="1156" fill="#94A0AE">后台删完文件指插件删完文件并完成记账，不含系统回收磁盘空间的时间。</text>
+<text x="37" y="1180" fill="#94A0AE">变化按中位数计算；百分比与回归判定按原始记录精度计算，上个压测版本为 0 时无法算百分比。</text>
+</g>
+</svg>

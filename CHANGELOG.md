@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.1.0] - 2027-01-01
+
+### Changed
+
+- P1 Host performance work: cached lightweight `/cleanup-status` and
+  `state()` reads; startup sweep delayed and timer-driven wakeups scheduled
+  from the nearest expiry/retry with a uniform 5-minute idle fallback;
+  retention commits split into bounded slices that yield between slices;
+  background `pending-dir` scans batched with one queue write per batch;
+  empty image candidates skip the retained-reference scan and unchanged
+  session/storage files reuse signature-checked scan results. P1 acceptance
+  uses `npm run test:p1:1000` with synthetic temporary data only.
+- Add benchmark chart spec v2 and summary schema v2. Reports can import the
+  previous published measurement, chart paired timings and percentage changes,
+  and summarize the five main metrics for 200 and 1000 sessions. The charts
+  describe what users wait for in plain language and explain percentiles,
+  sample counts, and how to read the comparison bars. The renderer still
+  reproduces published v1 charts, and the fixed historical comparison is
+  documented in the benchmark appendix.
+- Archive benchmark summaries and charts by tested version. The README and
+  charts compare the clean v3.1.0 run with v3.0.2, whose original summary
+  and charts are preserved in `assets/benchmark/v3.0.2/`.
+
 ## [3.0.4] - 2027-01-01
 
 ### Changed
@@ -18,7 +41,7 @@
   responsiveness, `scripts/stress-history.mjs` compares the published
   v2.1.2 and v3.0.2 cleanup flows, and `scripts/render-benchmark-charts.mjs`
   renders deterministic light/dark SVG charts from the public summary.
-- Publish baseline performance data in `assets/benchmark/summary.json`,
+- Publish v3.0.2 baseline performance data (now under `assets/benchmark/v3.0.2/`),
   `docs/BENCHMARK.md` and the README「性能实测」section, with guard tests for
   summary schema, chart determinism, package contents and user-facing wording.
 

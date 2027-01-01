@@ -3,6 +3,9 @@
 // precision from the raw report.
 
 import { isDeepStrictEqual } from "node:util";
+import {
+  buildBaseline, DEFAULT_SMALL_SAMPLES, MAX_SUMMARY_BYTES, projectEnvironment, projectTarget, validDate, validateSummary,
+} from "./benchmark-summary.mjs";
 
 export const RELEASE_TAGS = {
   old: { version: "2.1.2", sha: "ba94160f3da0a77e27692624911fbd4272ddfa05" },
@@ -14,7 +17,6 @@ export const MIN_RESPONSE_ROUNDS = 3;
 export const CLEAR_SIZES = [20, 200, 1000, 2000];
 export const RESPONSE_SIZES = [200, 1000, 2000];
 const CASE_GROUPS = ["clear", "response"];
-const DEFAULT_SMALL_SAMPLES = 120;
 const HISTORY_SEED = 20261231;
 const HISTORY_REPEAT = 3;
 const HISTORY_PERIOD_MS = 100;
@@ -88,11 +90,7 @@ function validateFullEnvironment(environment) {
 
 function validateFull(raw) {
   requireReport(raw.mode === "full", "raw.mode", "expected full");
-  const { measuredOn } = raw;
-  const timestamp = typeof measuredOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(measuredOn)
-    ? Date.parse(measuredOn) : NaN;
-  requireReport(Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === measuredOn,
-    "raw.measuredOn", "expected a valid YYYY-MM-DD date");
+  requireReport(validDate(raw.measuredOn), "raw.measuredOn", "expected a valid YYYY-MM-DD date");
   validateFullEnvironment(raw.environment);
   const recipe = raw.recipe;
   requireReport(recipe?.id === "p3-v1", "raw.recipe.id", "expected p3-v1");
@@ -249,13 +247,6 @@ function publicCommand(recipe, groups) {
   return args.join(" ");
 }
 
-function publicEnvironment(environment) {
-  // Schema v1 originally labeled os.release() as the macOS product version.
-  const darwin = /^macOS (\d+\.\d+\.\d+) (\w+)$/.exec(environment?.os);
-  if (!darwin || environment.kernelRelease !== undefined) return environment;
-  return { ...environment, os: `Darwin ${darwin[1]} ${darwin[2]}`, kernelRelease: darwin[1] };
-}
-
 export function recentRank(sorted, p) {
   if (!Array.isArray(sorted) || sorted.length === 0) return null;
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
@@ -348,7 +339,8 @@ function buildResponseCases(runs) {
     if (run.scenario !== "response" || run.warmup) continue;
     let group = groups.get(run.caseId);
     if (!group) {
-      group = { id: run.caseId, sessions: run.workload.sessions, rounds: [] };
+      const { sessions, inputBytes } = run.workload;
+      group = { id: run.caseId, sessions, inputBytes, rounds: [] };
       groups.set(run.caseId, group);
     }
     group.rounds.push(run);
@@ -359,6 +351,7 @@ function buildResponseCases(runs) {
       id: group.id,
       sessions: group.sessions,
       background: "high",
+      inputBytes: group.inputBytes,
     };
     for (const [summaryField, probeName] of RESPONSE_ROUTE_FIELDS) {
       const activeRoundP95 = [];
@@ -414,24 +407,37 @@ function buildCorrectness(raw) {
   };
 }
 
-export function buildSummary(raw, history) {
+export function buildSummary(raw, history, { baseline } = {}) {
   if (!raw || raw.schemaVersion !== 1) throw new Error("unsupported raw report schema");
   const groups = validateFull(raw);
   requireReport(raw.comparison == null, "raw.comparison", "attach the original history report with --history");
   const comparison = buildComparison(raw, history);
   const { recipe, runs } = raw;
-  return {
-    schemaVersion: 1,
+  const summary = {
+    schemaVersion: 2,
     recipeId: recipe.id,
     measuredOn: raw.measuredOn,
     seed: recipe.seed,
     repeat: recipe.repeat,
+    smallSamples: recipe.smallSamples,
     command: publicCommand(recipe, groups),
-    target: raw.target,
-    environment: publicEnvironment(raw.environment),
+    target: projectTarget(raw.target),
+    environment: projectEnvironment(raw.environment, true),
     cases: buildCases(runs),
     responseCases: buildResponseCases(runs),
     comparison,
     correctness: buildCorrectness(raw),
+    baseline: null,
   };
+  if (baseline !== undefined) summary.baseline = buildBaseline(summary, baseline);
+  validateSummary(summary);
+  return summary;
+}
+
+export function serializeSummary(summary) {
+  const json = `${JSON.stringify(summary, null, 2)}\n`;
+  const bytes = Buffer.byteLength(json, "utf8");
+  requireReport(bytes < MAX_SUMMARY_BYTES, "summary",
+    `must be smaller than ${MAX_SUMMARY_BYTES} UTF-8 bytes (got ${bytes})`);
+  return { json, bytes };
 }
