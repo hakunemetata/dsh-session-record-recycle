@@ -34,64 +34,60 @@ dsh plugin --profile <name> add dsh-session-record-recycle
 
 ## 性能实测
 
-图 1、图 2 和下方两张表使用主基线 v3.0.2（commit `a44608f`）。图 3 固定对照 Git 标签 `v2.1.2`（逐条删除）与 `v3.0.2`（批量删除）。两次压测均在同一台参考机的隔离临时目录中使用合成数据。
+上个压测版本 v3.0.2（commit `a44608f`），当前版本 v3.1.0（以 `f4574a6` 为基点的工作树快照）。两版均于 2027-01-01 在同一台机器的隔离临时目录中用合成数据实测。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/cleanup-timing.dark.svg">
-  <img src="assets/benchmark/cleanup-timing.light.svg" alt="不同会话规模下列表消失及空间释放所需时间">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/v3.1.0/cleanup-timing.dark.svg">
+  <img src="assets/benchmark/v3.1.0/cleanup-timing.light.svg" alt="v3.0.2 与 v3.1.0 的列表消失时间和后台清理时间">
 </picture>
 
-图 1：确认后会话从列表消失（P50 / P95），以及后台清理完成、空间释放的中位数与最短–最长范围。
+图 1 比较清空后条目从列表消失的 P50、P95，以及后台清理完成的中位数和最快–最慢范围。表格按「上个压测版本 → 当前版本」列出用时，变化百分比按舍入前的用时计算。
 
-| 场景 | 会话数 | 数据量 | 列表消失 P95 | 空间释放中位数（最短–最长） | 清理期间响应 P95 |
-| --- | --- | --- | --- | --- | --- |
-| 清空（标准日志） | 20 | 约 100 MB | 61 ms | 0.6 s（0.5–0.7） | 见下方响应对照 |
-| 清空（标准日志） | 200 | 约 1 GB | 88 ms | 4.9 s（4.8–5.5） | 见下方响应对照 |
-| 清空（标准日志） | 1000 | 约 5 GB | 175 ms | 30.0 s（29.7–30.1） | 见下方响应对照 |
-| 清空（标准日志） | 2000 | 约 10 GB | 286 ms | 76.5 s（75.3–77.3） | 见下方响应对照 |
-
-清理期间响应（高背景对照：10000 个存活会话与 2000 份 storage JSON；每档 3 轮；数值为 P95，单位 ms）：
-
-| 会话数 | 数据量 | 会话操作预览（空闲→清理） | 清理进度查询（空闲→清理） | 回收站列表刷新（空闲→清理） |
-| --- | --- | --- | --- | --- |
-| 200 | 约 1 GB | 10.4 → 10.1 | 10.3 → 10.9 | 10.5 → 10.8 |
-| 1000 | 约 5 GB | 12.9 → 16.5 | 12.4 → 17.4 | 12.9 → 17.4 |
-| 2000 | 约 10 GB | 18.1 → 24.1 | 18.0 → 26.0 | 18.6 → 27.0 |
+| 会话数 | 数据量 | 列表消失 P50（ms） | 列表消失 P95（ms） | 后台清理完成中位数 [最快–最慢]（s） |
+| ---: | --- | --- | --- | --- |
+| 20 | 约 100 MB | 55 → 56（+2.4%） | 61 → 62（+2.0%） | 0.6 [0.5–0.7] → 0.4 [0.3–0.4]（−36.4%） |
+| 200 | 约 1 GB | 82 → 84（+3.0%） | 88 → 87（−1.1%） | 4.9 [4.8–5.5] → 2.5 [2.5–2.5]（−49.4%） |
+| 1000 | 约 5 GB | 172 → 176（+2.3%） | 175 → 183（+4.7%） | 30.0 [29.7–30.1] → 12.1 [12.1–12.3]（−59.6%） |
+| 2000 | 约 10 GB | 285 → 284（减少 <0.1%） | 286 → 288（+0.9%） | 76.5 [75.3–77.3] → 25.6 [25.5–26.4]（−66.5%） |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/responsiveness.dark.svg">
-  <img src="assets/benchmark/responsiveness.light.svg" alt="清理期间 DSH 操作与状态查询的 P95 响应时间及同轮空闲基线">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/v3.1.0/responsiveness.dark.svg">
+  <img src="assets/benchmark/v3.1.0/responsiveness.light.svg" alt="v3.0.2 与 v3.1.0 在空闲和后台清理时的三路 P95 响应时间">
 </picture>
 
-图 2：高背景场景下，清理期间与空闲参考的三路 P95 响应时间。
+图 2 比较两版在空闲和后台清理时的三路 P95。下表列出后台清理时的用时。测试背景为 10000 个存活会话和 2000 份存储记录，每版每档 3 轮。
+
+| 会话数 | 数据量 | 打开移入回收站确认框 P95（ms） | 查看后台清理进度 P95（ms） | 刷新回收站列表 P95（ms） |
+| ---: | --- | --- | --- | --- |
+| 200 | 约 1 GB | 10 → 8（−22.5%） | 11 → 2（−78.8%） | 11 → 8（−27.9%） |
+| 1000 | 约 5 GB | 16 → 9（−44.0%） | 17 → 3（−83.4%） | 17 → 9（−46.5%） |
+| 2000 | 约 10 GB | 24 → 13（−46.5%） | 26 → 4（−83.6%） | 27 → 13（−51.2%） |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/version-comparison.dark.svg">
-  <img src="assets/benchmark/version-comparison.light.svg" alt="v2.1.2 逐条删除与 v3.0.2 批量删除的总耗时对比">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/v3.1.0/version-comparison.dark.svg">
+  <img src="assets/benchmark/v3.1.0/version-comparison.light.svg" alt="v3.1.0 比上个压测版本 v3.0.2 的五项用时变化">
 </picture>
 
-图 3：历史版本对照：v2.1.2 逐条删除与 v3.0.2 批量删除，从发起到全部清理完成的中位数与最短–最长范围。
+图 3 显示 200 和 1000 个会话两档中，当前版本比上个压测版本快还是慢。五项指标为列表消失 P50、后台清理完成中位数及后台清理时的三路 P95。v2.1.2 与 v3.0.2 的历史数据见 [逐条删除与批量删除对照](docs/BENCHMARK.md#附录逐条删除与批量删除)。
 
-共享图片保留 100%，误删 0，残留 0；崩溃恢复与迁移由现有测试集覆盖并通过。
+本次 145 轮全部通过。共享图片保留 100%，误删 0，残留 0。崩溃恢复与迁移由仓库测试覆盖。
 
-实测日期 2027-01-01 · 插件版本 v3.0.2（commit `a44608f5eeecc223ffe9e81420f889416f1fbb89`） · Darwin 27.3.0 arm64（内核版本） / Apple M4 × 10 逻辑核 / APFS SSD · Node v24.22.3 · zstd 1.5.7 原生多帧流式 · seed 20261231 · 大档每档 3 轮并预热，20 条档 120 次独立确认。4096 B 临时卷块大小见 [公开摘要](assets/benchmark/summary.json)。
+参考机为 macOS 27.3.1 arm64（Darwin 内核 27.3.0），Apple M4 × 10 逻辑核，APFS SSD · 4096 B 块。使用 Node v24.22.3、zstd 1.5.7 原生多帧流式和 seed `20261231`。20 条清空档正式测量 120 次，其余各档正式测量 3 轮，各档均预热 1 轮。完整 SHA、工作树指纹、日期和读数见 [当前压测摘要](assets/benchmark/v3.1.0/summary.json)与[上个压测版本摘要](assets/benchmark/v3.0.2/summary.json)。
 
-在 Git 源码 checkout 的根目录执行下列命令。npm 包不带压测脚本。`v3.0.3` 是发布后的工具标签，发布前可将 `harness_ref` 改为已含压测脚本的完整工具提交 SHA。`target_sha` 和 `harness_sha` 分别记录被测代码和工具来源，提取到基线工作树里的工具文件保持未跟踪。
+在含压测脚本的干净 Git 源码工作树根目录复测。以下命令记录被测代码与工具共用的提交 SHA，在临时目录生成结果和图表。公开的 v3.1.0 读数来自上述工作树快照。
 
 ```bash
 set -euo pipefail
-target_sha=a44608f5eeecc223ffe9e81420f889416f1fbb89
-harness_ref=v3.0.3
-harness_sha=$(git rev-parse --verify "${harness_ref}^{commit}")
 scratch=$(mktemp -d)
-baseline_tree="$scratch/baseline"
-git worktree add --detach "$baseline_tree" "$target_sha"
-git archive "$harness_sha" scripts/stress-recycle.mjs scripts/lib | tar -xf - -C "$baseline_tree"
-printf 'target_sha=%s\nharness_sha=%s\n' "$target_sha" "$harness_sha" | tee "$scratch/provenance.txt"
-(cd "$baseline_tree" && node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD)
+git rev-parse HEAD > "$scratch/target-and-harness-sha.txt"
+node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD --out "$scratch"
+set -- "$scratch"/run-*/raw.json
+npm run benchmark:report -- --input "$1" \
+  --baseline assets/benchmark/v3.0.2/summary.json --output "$scratch/preview/summary.json"
+npm run benchmark:charts -- --input "$scratch/preview/summary.json"
 ```
 
-历史对照、完整产物生成流程与环境说明见 [压测规范](docs/BENCHMARK.md#复现命令)。
+基线复测、归档规则与环境说明见 [压测规范](docs/BENCHMARK.md#复现命令)。
 
 ## 使用
 

@@ -1,0 +1,236 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="1613" viewBox="0 0 860 1613" role="img" aria-labelledby="chart-title chart-desc" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+<title id="chart-title">后台清理时，操作要等多久</title>
+<desc id="chart-desc">对比没在清理和正在清理时打开确认框、查看进度、刷新列表的用时。</desc>
+<rect x="0" y="0" width="860" height="1613" fill="#161B21"/>
+<g font-size="16">
+<text x="36" y="65" fill="#F2F4F6" font-size="38" font-weight="600">后台清理时，操作要等多久</text>
+<text x="36" y="99" fill="#C8D0DA" font-size="20">对比没在清理和正在清理时的较慢等待（P95），越短越跟手。</text>
+<text x="54" y="130" fill="#C8D0DA">上个压测版本 v3.0.2 @ a44608f · 2027-01-01</text>
+<circle cx="41" cy="153" r="4" fill="#7BB6F2"/>
+<text x="54" y="159" fill="#C8D0DA">当前版本 v3.1.0（工作树） @ f4574a6 · 2027-01-01</text>
+<rect x="37.5" y="120.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<rect x="36" y="180" width="788" height="425" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="181" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="207" fill="#F2F4F6" font-size="23" font-weight="600">200 个会话</text>
+<text x="241" y="206" fill="#C8D0DA">约 1 GB</text>
+<text x="804" y="206" fill="#94A0AE" text-anchor="end">背景：1 万会话 + 2,000 存储记录</text>
+<path d="M298 249V576M347 249V576M396 249V576M445 249V576" fill="none" stroke="#333D49"/>
+<text x="298" y="243" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="243" fill="#94A0AE" font-family="monospace" text-anchor="middle">10</text>
+<text x="396" y="243" fill="#94A0AE" font-family="monospace" text-anchor="middle">20</text>
+<text x="445" y="243" fill="#94A0AE" font-family="monospace" text-anchor="middle">30</text>
+<text x="467" y="243" fill="#94A0AE" font-family="monospace">ms</text>
+<text x="54" y="266" fill="#F2F4F6" font-size="20" font-weight="600">打开移入回收站确认框</text>
+<text x="804" y="266" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="292" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="311" fill="#94A0AE">n=126 → 126</text>
+<line x1="349" y1="281" x2="316.8" y2="291" stroke="#556477" stroke-width="1"/>
+<rect x="345.5" y="277.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="316.8" cy="291" r="4" fill="#7BB6F2"/>
+<text x="556" y="292" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.4 ms</text>
+<text x="685" y="292" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">3.8 ms</text>
+<text x="573" y="292" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="292" fill="#C8D0DA" font-size="20" text-anchor="end">−63.1%</text>
+<text x="54" y="334" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="353" fill="#94A0AE">n=998 → 358</text>
+<line x1="347.2" y1="323" x2="336.2" y2="333" stroke="#556477" stroke-width="1"/>
+<rect x="343.7" y="319.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="336.2" cy="333" r="4" fill="#7BB6F2"/>
+<text x="556" y="334" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.1 ms</text>
+<text x="685" y="334" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">7.8 ms</text>
+<text x="573" y="334" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="334" fill="#C8D0DA" font-size="20" text-anchor="end">−22.5%</text>
+<line x1="54" y1="360" x2="804" y2="360" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="384" fill="#F2F4F6" font-size="20" font-weight="600">查看后台清理进度</text>
+<text x="804" y="384" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="410" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="429" fill="#94A0AE">n=126 → 126</text>
+<line x1="348.4" y1="399" x2="310.8" y2="409" stroke="#556477" stroke-width="1"/>
+<rect x="344.9" y="395.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="310.8" cy="409" r="4" fill="#7BB6F2"/>
+<text x="556" y="410" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.3 ms</text>
+<text x="685" y="410" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.6 ms</text>
+<text x="573" y="410" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="410" fill="#C8D0DA" font-size="20" text-anchor="end">−74.6%</text>
+<text x="54" y="452" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="471" fill="#94A0AE">n=998 → 358</text>
+<line x1="351.6" y1="441" x2="309.4" y2="451" stroke="#556477" stroke-width="1"/>
+<rect x="348.1" y="437.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="309.4" cy="451" r="4" fill="#7BB6F2"/>
+<text x="556" y="452" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.9 ms</text>
+<text x="685" y="452" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.3 ms</text>
+<text x="573" y="452" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="452" fill="#C8D0DA" font-size="20" text-anchor="end">−78.8%</text>
+<line x1="54" y1="478" x2="804" y2="478" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="502" fill="#F2F4F6" font-size="20" font-weight="600">刷新回收站列表</text>
+<text x="804" y="502" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="528" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="547" fill="#94A0AE">n=126 → 126</text>
+<line x1="349.6" y1="517" x2="320.2" y2="527" stroke="#556477" stroke-width="1"/>
+<rect x="346.1" y="513.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="320.2" cy="527" r="4" fill="#7BB6F2"/>
+<text x="556" y="528" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.5 ms</text>
+<text x="685" y="528" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">4.5 ms</text>
+<text x="573" y="528" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="528" fill="#C8D0DA" font-size="20" text-anchor="end">−57.0%</text>
+<text x="54" y="570" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="589" fill="#94A0AE">n=998 → 358</text>
+<line x1="350.8" y1="559" x2="336" y2="569" stroke="#556477" stroke-width="1"/>
+<rect x="347.3" y="555.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="336" cy="569" r="4" fill="#7BB6F2"/>
+<text x="556" y="570" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.8 ms</text>
+<text x="685" y="570" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">7.8 ms</text>
+<text x="573" y="570" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="570" fill="#C8D0DA" font-size="20" text-anchor="end">−27.9%</text>
+<rect x="36" y="617" width="788" height="425" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="618" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="644" fill="#F2F4F6" font-size="23" font-weight="600">1000 个会话</text>
+<text x="241" y="643" fill="#C8D0DA">约 5 GB</text>
+<text x="804" y="643" fill="#94A0AE" text-anchor="end">背景：1 万会话 + 2,000 存储记录</text>
+<path d="M298 686V1013M347 686V1013M396 686V1013M445 686V1013" fill="none" stroke="#333D49"/>
+<text x="298" y="680" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="680" fill="#94A0AE" font-family="monospace" text-anchor="middle">10</text>
+<text x="396" y="680" fill="#94A0AE" font-family="monospace" text-anchor="middle">20</text>
+<text x="445" y="680" fill="#94A0AE" font-family="monospace" text-anchor="middle">30</text>
+<text x="467" y="680" fill="#94A0AE" font-family="monospace">ms</text>
+<text x="54" y="703" fill="#F2F4F6" font-size="20" font-weight="600">打开移入回收站确认框</text>
+<text x="804" y="703" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="729" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="748" fill="#94A0AE">n=126 → 126</text>
+<line x1="361.1" y1="718" x2="330.1" y2="728" stroke="#556477" stroke-width="1"/>
+<rect x="357.6" y="714.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="330.1" cy="728" r="4" fill="#7BB6F2"/>
+<text x="556" y="729" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">12.9 ms</text>
+<text x="685" y="729" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">6.6 ms</text>
+<text x="573" y="729" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="729" fill="#C8D0DA" font-size="20" text-anchor="end">−49.1%</text>
+<text x="54" y="771" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="790" fill="#94A0AE">n=5,770 → 945</text>
+<line x1="378.7" y1="760" x2="343.2" y2="770" stroke="#556477" stroke-width="1"/>
+<rect x="375.2" y="756.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="343.2" cy="770" r="4" fill="#7BB6F2"/>
+<text x="556" y="771" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">16.5 ms</text>
+<text x="685" y="771" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">9.2 ms</text>
+<text x="573" y="771" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="771" fill="#C8D0DA" font-size="20" text-anchor="end">−44.0%</text>
+<line x1="54" y1="797" x2="804" y2="797" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="821" fill="#F2F4F6" font-size="20" font-weight="600">查看后台清理进度</text>
+<text x="804" y="821" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="847" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="866" fill="#94A0AE">n=126 → 126</text>
+<line x1="358.9" y1="836" x2="314" y2="846" stroke="#556477" stroke-width="1"/>
+<rect x="355.4" y="832.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="314" cy="846" r="4" fill="#7BB6F2"/>
+<text x="556" y="847" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">12.4 ms</text>
+<text x="685" y="847" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">3.3 ms</text>
+<text x="573" y="847" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="847" fill="#C8D0DA" font-size="20" text-anchor="end">−73.8%</text>
+<text x="54" y="889" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="908" fill="#94A0AE">n=5,770 → 948</text>
+<line x1="383.4" y1="878" x2="312.2" y2="888" stroke="#556477" stroke-width="1"/>
+<rect x="379.9" y="874.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="312.2" cy="888" r="4" fill="#7BB6F2"/>
+<text x="556" y="889" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">17.4 ms</text>
+<text x="685" y="889" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.9 ms</text>
+<text x="573" y="889" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="889" fill="#C8D0DA" font-size="20" text-anchor="end">−83.4%</text>
+<line x1="54" y1="915" x2="804" y2="915" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="939" fill="#F2F4F6" font-size="20" font-weight="600">刷新回收站列表</text>
+<text x="804" y="939" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="965" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="984" fill="#94A0AE">n=126 → 126</text>
+<line x1="361.2" y1="954" x2="327.7" y2="964" stroke="#556477" stroke-width="1"/>
+<rect x="357.7" y="950.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="327.7" cy="964" r="4" fill="#7BB6F2"/>
+<text x="556" y="965" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">12.9 ms</text>
+<text x="685" y="965" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">6.1 ms</text>
+<text x="573" y="965" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="965" fill="#C8D0DA" font-size="20" text-anchor="end">−53.0%</text>
+<text x="54" y="1007" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="1026" fill="#94A0AE">n=5,770 → 945</text>
+<line x1="383.2" y1="996" x2="343.5" y2="1006" stroke="#556477" stroke-width="1"/>
+<rect x="379.7" y="992.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="343.5" cy="1006" r="4" fill="#7BB6F2"/>
+<text x="556" y="1007" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">17.4 ms</text>
+<text x="685" y="1007" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">9.3 ms</text>
+<text x="573" y="1007" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1007" fill="#C8D0DA" font-size="20" text-anchor="end">−46.5%</text>
+<rect x="36" y="1054" width="788" height="425" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<rect x="37" y="1055" width="786" height="38" fill="#13181E" rx="7"/>
+<text x="54" y="1081" fill="#F2F4F6" font-size="23" font-weight="600">2000 个会话</text>
+<text x="241" y="1080" fill="#C8D0DA">约 10 GB</text>
+<text x="804" y="1080" fill="#94A0AE" text-anchor="end">背景：1 万会话 + 2,000 存储记录</text>
+<path d="M298 1123V1450M347 1123V1450M396 1123V1450M445 1123V1450" fill="none" stroke="#333D49"/>
+<text x="298" y="1117" fill="#94A0AE" font-family="monospace" text-anchor="middle">0</text>
+<text x="347" y="1117" fill="#94A0AE" font-family="monospace" text-anchor="middle">10</text>
+<text x="396" y="1117" fill="#94A0AE" font-family="monospace" text-anchor="middle">20</text>
+<text x="445" y="1117" fill="#94A0AE" font-family="monospace" text-anchor="middle">30</text>
+<text x="467" y="1117" fill="#94A0AE" font-family="monospace">ms</text>
+<text x="54" y="1140" fill="#F2F4F6" font-size="20" font-weight="600">打开移入回收站确认框</text>
+<text x="804" y="1140" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="1166" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="1185" fill="#94A0AE">n=126 → 126</text>
+<line x1="386.9" y1="1155" x2="334" y2="1165" stroke="#556477" stroke-width="1"/>
+<rect x="383.4" y="1151.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="334" cy="1165" r="4" fill="#7BB6F2"/>
+<text x="556" y="1166" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">18.1 ms</text>
+<text x="685" y="1166" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">7.3 ms</text>
+<text x="573" y="1166" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1166" fill="#C8D0DA" font-size="20" text-anchor="end">−59.5%</text>
+<text x="54" y="1208" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="1227" fill="#94A0AE">n=14,247 → 1,769</text>
+<line x1="415.9" y1="1197" x2="361.1" y2="1207" stroke="#556477" stroke-width="1"/>
+<rect x="412.4" y="1193.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="361.1" cy="1207" r="4" fill="#7BB6F2"/>
+<text x="556" y="1208" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">24.1 ms</text>
+<text x="685" y="1208" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">12.9 ms</text>
+<text x="573" y="1208" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1208" fill="#C8D0DA" font-size="20" text-anchor="end">−46.5%</text>
+<line x1="54" y1="1234" x2="804" y2="1234" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="1258" fill="#F2F4F6" font-size="20" font-weight="600">查看后台清理进度</text>
+<text x="804" y="1258" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="1284" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="1303" fill="#94A0AE">n=126 → 126</text>
+<line x1="386.3" y1="1273" x2="309.5" y2="1283" stroke="#556477" stroke-width="1"/>
+<rect x="382.8" y="1269.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="309.5" cy="1283" r="4" fill="#7BB6F2"/>
+<text x="556" y="1284" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">18 ms</text>
+<text x="685" y="1284" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.4 ms</text>
+<text x="573" y="1284" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1284" fill="#C8D0DA" font-size="20" text-anchor="end">−87.0%</text>
+<text x="54" y="1326" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="1345" fill="#94A0AE">n=14,246 → 1,779</text>
+<line x1="425.2" y1="1315" x2="318.9" y2="1325" stroke="#556477" stroke-width="1"/>
+<rect x="421.7" y="1311.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="318.9" cy="1325" r="4" fill="#7BB6F2"/>
+<text x="556" y="1326" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">26 ms</text>
+<text x="685" y="1326" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">4.3 ms</text>
+<text x="573" y="1326" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1326" fill="#C8D0DA" font-size="20" text-anchor="end">−83.6%</text>
+<line x1="54" y1="1352" x2="804" y2="1352" stroke="#333D49" stroke-width="1"/>
+<text x="54" y="1376" fill="#F2F4F6" font-size="20" font-weight="600">刷新回收站列表</text>
+<text x="804" y="1376" fill="#94A0AE" text-anchor="end">合格轮数 3 → 3</text>
+<text x="54" y="1402" fill="#F2F4F6" font-size="20">没在清理时</text>
+<text x="54" y="1421" fill="#94A0AE">n=126 → 126</text>
+<line x1="388.9" y1="1391" x2="326.4" y2="1401" stroke="#556477" stroke-width="1"/>
+<rect x="385.4" y="1387.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="326.4" cy="1401" r="4" fill="#7BB6F2"/>
+<text x="556" y="1402" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">18.6 ms</text>
+<text x="685" y="1402" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">5.8 ms</text>
+<text x="573" y="1402" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1402" fill="#C8D0DA" font-size="20" text-anchor="end">−68.8%</text>
+<text x="54" y="1444" fill="#F2F4F6" font-size="20">正在清理时</text>
+<text x="54" y="1463" fill="#94A0AE">n=14,244 → 1,768</text>
+<line x1="430.2" y1="1433" x2="362.5" y2="1443" stroke="#556477" stroke-width="1"/>
+<rect x="426.7" y="1429.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="362.5" cy="1443" r="4" fill="#7BB6F2"/>
+<text x="556" y="1444" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">27 ms</text>
+<text x="685" y="1444" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">13.2 ms</text>
+<text x="573" y="1444" fill="#94A0AE" text-anchor="middle">→</text>
+<text x="804" y="1444" fill="#C8D0DA" font-size="20" text-anchor="end">−51.2%</text>
+<text x="37" y="1507" fill="#94A0AE">每轮先算 P95（95% 请求不慢于此），再取各轮中位数。</text>
+<text x="37" y="1531" fill="#94A0AE">每项操作每版至少 3 轮合格，每轮两个时段各至少 20 次有效请求。</text>
+<text x="37" y="1555" fill="#94A0AE">n 是有效请求数；清理越快，正在清理时的样本可能越少。</text>
+<text x="37" y="1579" fill="#94A0AE">百分比按四舍五入前的用时计算。上个压测版本用时为 0 时无法算百分比。</text>
+</g>
+</svg>

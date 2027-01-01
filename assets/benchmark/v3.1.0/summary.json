@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 2,
+  "recipeId": "p3-v1",
+  "measuredOn": "2027-01-01",
+  "seed": 20261231,
+  "repeat": 3,
+  "smallSamples": 120,
+  "command": "node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD",
+  "target": {
+    "version": "3.1.0",
+    "sha": "f4574a6c71e1505387c8e0da78619bee28633472",
+    "dirty": true,
+    "dirtyDigest": "786293dcb2f25187adbf6db7b5f1af89090ed5138b62b92ce7b0c584b958d9b0"
+  },
+  "environment": {
+    "os": "macOS 27.3.1 arm64",
+    "kernelRelease": "27.3.0",
+    "cpu": "Apple M4 × 10 逻辑核",
+    "disk": "APFS SSD · 4096 B 块",
+    "node": "v24.22.3",
+    "zstd": {
+      "library": "1.5.7",
+      "streamApi": true,
+      "multiFrameStream": true,
+      "pluginPath": "native"
+    }
+  },
+  "cases": [
+    {
+      "id": "clear-20",
+      "sessions": 20,
+      "inputBytes": 100001020,
+      "visibleMs": {
+        "n": 120,
+        "p50": 56.48,
+        "p95": 61.72,
+        "p99": 63.68
+      },
+      "releaseMs": {
+        "n": 120,
+        "median": 366.5,
+        "min": 327.1,
+        "max": 448.17
+      },
+      "extraPeakRssBytes": {
+        "n": 120,
+        "median": 22241280,
+        "max": 24199168
+      }
+    },
+    {
+      "id": "clear-200",
+      "sessions": 200,
+      "inputBytes": 1000021220,
+      "visibleMs": {
+        "n": 3,
+        "p50": 84.27,
+        "p95": 86.82,
+        "p99": null
+      },
+      "releaseMs": {
+        "n": 3,
+        "median": 2481,
+        "min": 2456.3,
+        "max": 2505
+      },
+      "extraPeakRssBytes": {
+        "n": 3,
+        "median": 74874880,
+        "max": 75022336
+      }
+    },
+    {
+      "id": "clear-1000",
+      "sessions": 1000,
+      "inputBytes": 5000080420,
+      "visibleMs": {
+        "n": 3,
+        "p50": 175.75,
+        "p95": 183.31,
+        "p99": null
+      },
+      "releaseMs": {
+        "n": 3,
+        "median": 12129.64,
+        "min": 12114.08,
+        "max": 12261.7
+      },
+      "extraPeakRssBytes": {
+        "n": 3,
+        "median": 166772736,
+        "max": 168050688
+      }
+    },
+    {
+      "id": "clear-2000",
+      "sessions": 2000,
+      "inputBytes": 10000154420,
+      "visibleMs": {
+        "n": 3,
+        "p50": 284.41,
+        "p95": 288.03,
+        "p99": null
+      },
+      "releaseMs": {
+        "n": 3,
+        "median": 25644.58,
+        "min": 25541.78,
+        "max": 26443.15
+      },
+      "extraPeakRssBytes": {
+        "n": 3,
+        "median": 212189184,
+        "max": 218759168
+      }
+    }
+  ],
+  "responseCases": [
+    {
+      "id": "response-200-high",
+      "sessions": 200,
+      "background": "high",
+      "inputBytes": 1000021220,
+      "previewMs": {
+        "idleP95": 3.84,
+        "activeP95": 7.79,
+        "idleN": 126,
+        "activeN": 358,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          7.59,
+          7.79,
+          7.79
+        ]
+      },
+      "cleanupStatusMs": {
+        "idleP95": 2.61,
+        "activeP95": 2.32,
+        "idleN": 126,
+        "activeN": 358,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          2.73,
+          2.32,
+          2.19
+        ]
+      },
+      "stateMs": {
+        "idleP95": 4.53,
+        "activeP95": 7.76,
+        "idleN": 126,
+        "activeN": 358,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          8.88,
+          7.76,
+          6.52
+        ]
+      }
+    },
+    {
+      "id": "response-1000-high",
+      "sessions": 1000,
+      "background": "high",
+      "inputBytes": 5000080420,
+      "previewMs": {
+        "idleP95": 6.55,
+        "activeP95": 9.22,
+        "idleN": 126,
+        "activeN": 945,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          8.69,
+          9.22,
+          10.1
+        ]
+      },
+      "cleanupStatusMs": {
+        "idleP95": 3.26,
+        "activeP95": 2.9,
+        "idleN": 126,
+        "activeN": 948,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          2.96,
+          2.9,
+          2.45
+        ]
+      },
+      "stateMs": {
+        "idleP95": 6.06,
+        "activeP95": 9.29,
+        "idleN": 126,
+        "activeN": 945,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          8.94,
+          9.29,
+          11.31
+        ]
+      }
+    },
+    {
+      "id": "response-2000-high",
+      "sessions": 2000,
+      "background": "high",
+      "inputBytes": 10000154420,
+      "previewMs": {
+        "idleP95": 7.34,
+        "activeP95": 12.88,
+        "idleN": 126,
+        "activeN": 1769,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          12.88,
+          12.79,
+          13.21
+        ]
+      },
+      "cleanupStatusMs": {
+        "idleP95": 2.35,
+        "activeP95": 4.27,
+        "idleN": 126,
+        "activeN": 1779,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          3.64,
+          4.27,
+          4.47
+        ]
+      },
+      "stateMs": {
+        "idleP95": 5.8,
+        "activeP95": 13.16,
+        "idleN": 126,
+        "activeN": 1768,
+        "rounds": 3,
+        "activeRoundP95Ms": [
+          13.16,
+          13.21,
+          12.65
+        ]
+      }
+    }
+  ],
+  "comparison": {
+    "old": {
+      "version": "2.1.2",
+      "sha": "ba94160f3da0a77e27692624911fbd4272ddfa05"
+    },
+    "new": {
+      "version": "3.0.2",
+      "sha": "0799b5a68defce31bc9763877b635c9ee26c3e14"
+    },
+    "cases": []
+  },
+  "correctness": {
+    "wrongDeletions": 0,
+    "sharedImageRetentionPct": 100,
+    "targetResidue": 0,
+    "crashRecovery": null,
+    "migration": null
+  },
+  "baseline": {
+    "source": {
+      "type": "published-summary",
+      "schemaVersion": 1
+    },
+    "target": {
+      "version": "3.0.2",
+      "sha": "a44608f5eeecc223ffe9e81420f889416f1fbb89"
+    },
+    "measuredOn": "2027-01-01",
+    "recipeId": "p3-v1",
+    "seed": 20261231,
+    "repeat": 3,
+    "smallSamples": 120,
+    "environment": {
+      "os": "Darwin 27.3.0 arm64",
+      "kernelRelease": "27.3.0",
+      "cpu": "Apple M4 × 10 逻辑核",
+      "disk": "APFS SSD · 4096 B 块",
+      "node": "v24.22.3",
+      "zstd": {
+        "library": "1.5.7",
+        "streamApi": true,
+        "multiFrameStream": true,
+        "pluginPath": "native"
+      }
+    },
+    "cases": [
+      {
+        "id": "clear-20",
+        "sessions": 20,
+        "inputBytes": 100001020,
+        "visibleMs": {
+          "n": 120,
+          "p50": 55.13,
+          "p95": 60.51
+        },
+        "releaseMs": {
+          "n": 120,
+          "median": 576.43,
+          "min": 520.66,
+          "max": 677
+        }
+      },
+      {
+        "id": "clear-200",
+        "sessions": 200,
+        "inputBytes": 1000021220,
+        "visibleMs": {
+          "n": 3,
+          "p50": 81.84,
+          "p95": 87.81
+        },
+        "releaseMs": {
+          "n": 3,
+          "median": 4901.15,
+          "min": 4772.18,
+          "max": 5450.74
+        }
+      },
+      {
+        "id": "clear-1000",
+        "sessions": 1000,
+        "inputBytes": 5000080420,
+        "visibleMs": {
+          "n": 3,
+          "p50": 171.82,
+          "p95": 175.13
+        },
+        "releaseMs": {
+          "n": 3,
+          "median": 30001.07,
+          "min": 29748.42,
+          "max": 30096.39
+        }
+      },
+      {
+        "id": "clear-2000",
+        "sessions": 2000,
+        "inputBytes": 10000154420,
+        "visibleMs": {
+          "n": 3,
+          "p50": 284.54,
+          "p95": 285.55
+        },
+        "releaseMs": {
+          "n": 3,
+          "median": 76460.17,
+          "min": 75317.71,
+          "max": 77322.98
+        }
+      }
+    ],
+    "responseCases": [
+      {
+        "id": "response-200-high",
+        "sessions": 200,
+        "background": "high",
+        "previewMs": {
+          "idleP95": 10.4,
+          "activeP95": 10.05,
+          "idleN": 126,
+          "activeN": 998,
+          "rounds": 3
+        },
+        "cleanupStatusMs": {
+          "idleP95": 10.28,
+          "activeP95": 10.94,
+          "idleN": 126,
+          "activeN": 998,
+          "rounds": 3
+        },
+        "stateMs": {
+          "idleP95": 10.54,
+          "activeP95": 10.77,
+          "idleN": 126,
+          "activeN": 998,
+          "rounds": 3
+        },
+        "inputBytes": 1000021220
+      },
+      {
+        "id": "response-1000-high",
+        "sessions": 1000,
+        "background": "high",
+        "previewMs": {
+          "idleP95": 12.87,
+          "activeP95": 16.46,
+          "idleN": 126,
+          "activeN": 5770,
+          "rounds": 3
+        },
+        "cleanupStatusMs": {
+          "idleP95": 12.43,
+          "activeP95": 17.43,
+          "idleN": 126,
+          "activeN": 5770,
+          "rounds": 3
+        },
+        "stateMs": {
+          "idleP95": 12.9,
+          "activeP95": 17.38,
+          "idleN": 126,
+          "activeN": 5770,
+          "rounds": 3
+        },
+        "inputBytes": 5000080420
+      },
+      {
+        "id": "response-2000-high",
+        "sessions": 2000,
+        "background": "high",
+        "previewMs": {
+          "idleP95": 18.14,
+          "activeP95": 24.07,
+          "idleN": 126,
+          "activeN": 14247,
+          "rounds": 3
+        },
+        "cleanupStatusMs": {
+          "idleP95": 18.03,
+          "activeP95": 25.96,
+          "idleN": 126,
+          "activeN": 14246,
+          "rounds": 3
+        },
+        "stateMs": {
+          "idleP95": 18.56,
+          "activeP95": 26.98,
+          "idleN": 126,
+          "activeN": 14244,
+          "rounds": 3
+        },
+        "inputBytes": 10000154420
+      }
+    ],
+    "status": "comparable",
+    "reasons": [],
+    "caseIssues": {}
+  }
+}

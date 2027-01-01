@@ -7,3 +7,5 @@ coverage/
 .npmrc
 *.tgz
 .benchmark/
+
+docs/design/

@@ -53,6 +53,16 @@ POST body 是 JSON 对象，上限 64 KiB；只接受 `application/json`。字�
 
 `state` 响应和写操作返回的回收站快照包含 `revision`、`retention` 和 `cleanup`。`retention` 含 `state`（`manual` / `active` / `paused`）、`retentionDays`、`enabled`、`policyVersion`；设置损坏或时钟异常时带 `error`/`warning`、稳定的 `pauseReason` 与 `pauseEventId`，单条非法期限或未来 `deletedAt` 被隔离时带 `isolatedCount`。读取状态只做只读时钟评估，不推进水位或触发修复。`cleanup.status` 值为 `idle`、`running`、`retry-pending`（含 `pendingCount`/`nextRetryAt`）、`needs-attention`（重试超过阈值仍保留在队列，含 `stalledCount`）、`complete` 或 `unavailable`。清理队列跨重载保留，面板打开时用轻量 `/cleanup-status` 轮询，并在 `revision` 变化时重新读取 `/state`。
 
+P1 起 `GET /cleanup-status` 使用基于 `manifest.json` / `purge-queue.json` / `settings.json` 文件签名校验的内存投影缓存：缓存命中且没有未结 journal 时直接返回已提交汇总与实时保留期评估，不进入串行队列、不重新解析完整清单或队列；文件缺失、被外部修改、路径异常、未结 journal 或 store 读取方法被覆写时回退到完整加载并保持原有错误语义。字段与 HTTP 鉴权不变。
+
+### 后台清理、到期分片与调度（P1）
+
+- 定时扫描不再固定每 60 秒轮询：`startCleanupRetries()` 延后首扫（默认 1500 ms，可用 `startupSweepDelayMs` 配置），单飞防重入；每次结束后按最近的到期/重试时间安排一次性唤醒，空闲兜底统一为 5 分钟（`idleSweepIntervalMs`，显式 `cleanupRetryTickMs` 仅作为唤醒上限，兼容测试时钟）；超过 Node `setTimeout` 32 位上限的等待（如 30 天保留期）按 `maxTimeoutMs` 自动分段重挂。失败重试退避仍为 `30s × 2^(attempts-1)`、上限 6 小时、最多 10 次。
+- 到期自动清理按 `retentionCommitChunkSize`（默认 50，可配置/压测定稿）分片提交：每片独立进入串行队列并复核管理状态、未结 journal、设置、时钟与当前到期条目，提交后 `setImmediate` 让出事件循环；分片期间暂缓启动 worker；关闭/重载后不再取新片，剩余条目由重启后的扫描幂等续办。每片仍是独立的 v3 `purge-batch` journal。
+- 后台 `pending-dir` 扫描按 `workerScanBatchSize`（默认沿用 `workerBatchSize` 20）成批进行，批内锁外扫描、一次 `_enqueue` 更新并在有变化时只写一次 `purge-queue.json`；单条失败仍独立累计 `attempts`/`nextRetryAt`/`needsAttention`，第 10 次 `retry-pending`、第 11 次 `needs-attention`、修复后自动排空语义不变。
+- 本批无图片候选时跳过 `_rescanForRetainedImages()`；有候选时，在同一 worker 运行周期、同一 `mutationEpoch` 内按文件 `ino:size:mtimeNs:ctimeNs` 签名复用会话日志与 storages JSON 的扫描结果，目录/文件 symlink 检查仍在每次遍历执行，外部新增/修改/删除立即重扫，epoch 变化或 worker 结束清空缓存。最终 `mutationEpoch` 复核、独占图片删除与队列更新仍在同一个 `_enqueue` 短串行段内，批间让出事件循环。
+- 新增单测见 `test/p1-performance.test.js`；千条离线积压 opt-in 验收使用 `npm run test:p1:1000`（`scripts/verify-p1-1000.mjs`，仅写临时目录与忽略的 `.benchmark/`，不读取真实 profile）。
+
 预览令牌由成员会话的不可变元数据、修订/大小等信息做确定性摘要得出。确认时重算；若 pending 会话组在用户查看确认框期间发生变化（例如新增 subagent 或发生写入），将拒绝并让用户重新检查。令牌不是授权凭据，真正的准入仍依赖 owner 鉴权。
 
 ## 回收站与清单

@@ -4,20 +4,22 @@
 //   node scripts/stress-recycle.mjs quick
 //   node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref <SHA>
 //   node scripts/stress-recycle.mjs report --input ".benchmark/run-<id>/raw.json" \
-//     --history ".benchmark/history-<id>/history.json" --output assets/benchmark/summary.json
+//     --baseline assets/benchmark/v3.0.2/summary.json
 //
 // All fixtures are synthetic and isolated in temporary directories. No real
 // DSH profile or user session data is read or modified.
 
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { environmentInfo } from "./lib/benchmark-env.mjs";
-import { buildSummary, CLEAR_SIZES, MIN_RESPONSE_SAMPLES, RESPONSE_SIZES } from "./lib/benchmark-report.mjs";
+import { buildSummary, CLEAR_SIZES, MIN_RESPONSE_SAMPLES, RESPONSE_SIZES, serializeSummary } from "./lib/benchmark-report.mjs";
+import { benchmarkArchivePath, MAX_SUMMARY_BYTES } from "./lib/benchmark-summary.mjs";
 import { auditDirectory, auditEntries, auditExists, createFixture, sleep } from "./lib/stress-fixtures.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
@@ -37,10 +39,13 @@ function usage() {
     "  node scripts/stress-recycle.mjs full [--repeat N] [--seed N] [--target-ref REF] [--cases clear,response]",
     "       [--clear-sizes 20,200,1000,2000] [--response-sizes 200,1000,2000] [--small-samples N]",
     "       [--out <dir>] [--round-timeout-ms N]",
-    "  node scripts/stress-recycle.mjs report --input <raw.json> [--history <history.json>] [--output <summary.json>]",
-    "  Published summary example:",
+    "  node scripts/stress-recycle.mjs report --input <raw.json> [--baseline <summary.json>]",
+    "       [--history <history.json>] [--output <summary.json>]",
+    "  Default report output: assets/benchmark/v<target.version>/summary.json (new archive only).",
+    "  Use --output to write to a separate preview directory.",
+    "  Example for a v3.1.0 run:",
     "    node scripts/stress-recycle.mjs report --input \".benchmark/run-<id>/raw.json\" \\",
-    "      --history \".benchmark/history-<id>/history.json\" --output assets/benchmark/summary.json",
+    "      --baseline assets/benchmark/v3.0.2/summary.json",
   ].join("\n");
 }
 
@@ -759,10 +764,30 @@ function buildJobs(flags, context) {
 }
 
 async function writeJsonAtomic(filePath, value) {
+  await writeTextAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function writeTextAtomic(filePath, content, { createOnly = false } = {}) {
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
   const temp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-  await fsp.writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-  await fsp.rename(temp, filePath);
+  try {
+    await fsp.writeFile(temp, content, { encoding: "utf8", flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") await fsp.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+  try {
+    // Link the complete file so concurrent reports cannot replace an archived summary.
+    if (createOnly) await fsp.link(temp, filePath);
+    else await fsp.rename(temp, filePath);
+  } catch (error) {
+    await fsp.rm(temp, { force: true }).catch(() => {});
+    if (createOnly && error.code === "EEXIST") {
+      throw new Error("benchmark archive already exists; use --output for a separate preview");
+    }
+    throw error;
+  }
+  if (createOnly) await fsp.unlink(temp);
 }
 
 async function runFull(flags) {
@@ -872,17 +897,35 @@ async function runQuick(flags) {
   return 0;
 }
 
-async function runReport(flags) {
-  const input = path.resolve(projectRoot, flags.input ?? "");
+async function readBaseline(file) {
+  const filePath = path.resolve(projectRoot, file);
+  const stat = await fsp.stat(filePath);
+  if (!stat.isFile() || stat.size >= MAX_SUMMARY_BYTES) {
+    throw new Error(`--baseline requires a summary file smaller than ${MAX_SUMMARY_BYTES} bytes`);
+  }
+  const content = await fsp.readFile(filePath);
+  if (content.length >= MAX_SUMMARY_BYTES) throw new Error(`--baseline must be smaller than ${MAX_SUMMARY_BYTES} bytes`);
+  return JSON.parse(content.toString("utf8").replace(/^\uFEFF/, ""));
+}
+
+export async function runReport(flags) {
+  for (const key of Object.keys(flags)) {
+    if (!["input", "output", "baseline", "history"].includes(key)) throw new Error(`unknown report option: --${key}`);
+  }
   if (!flags.input) throw new Error("report requires --input <raw.json>");
-  const output = path.resolve(projectRoot, flags.output ?? "assets/benchmark/summary.json");
+  const input = path.resolve(projectRoot, flags.input);
   const raw = JSON.parse(await fsp.readFile(input, "utf8"));
   const history = flags.history
     ? JSON.parse(await fsp.readFile(path.resolve(projectRoot, flags.history), "utf8"))
     : undefined;
-  const summary = buildSummary(raw, history);
-  await writeJsonAtomic(output, summary);
-  console.log(`summary written: ${path.relative(projectRoot, output)} (${Buffer.byteLength(JSON.stringify(summary), "utf8")} bytes compact)`);
+  const baseline = flags.baseline ? await readBaseline(flags.baseline) : undefined;
+  const summary = buildSummary(raw, history, { baseline });
+  const output = flags.output === undefined
+    ? path.join(projectRoot, benchmarkArchivePath(summary.target.version), "summary.json")
+    : path.resolve(projectRoot, flags.output);
+  const { json, bytes } = serializeSummary(summary);
+  await writeTextAtomic(output, json, { createOnly: flags.output === undefined });
+  console.log(`summary written: ${path.relative(projectRoot, output)} (${bytes} bytes)`);
   return 0;
 }
 
@@ -907,27 +950,28 @@ async function main() {
   return 2;
 }
 
-process.on("SIGINT", async () => {
+async function stopRun(code) {
   for (const child of activeChildren) {
     try { child.kill("SIGKILL"); } catch { /* ignore */ }
   }
   for (const root of [...activeRoots]) {
     await removeRoot(root).catch(() => {});
   }
-  process.exit(130);
-});
-process.on("SIGTERM", async () => {
-  for (const child of activeChildren) {
-    try { child.kill("SIGKILL"); } catch { /* ignore */ }
-  }
-  for (const root of [...activeRoots]) {
-    await removeRoot(root).catch(() => {});
-  }
-  process.exit(143);
-});
+  process.exit(code);
+}
 
-const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(scriptPath);
-if (invokedDirectly) {
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(scriptPath);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
+  process.on("SIGINT", () => stopRun(130));
+  process.on("SIGTERM", () => stopRun(143));
   main().then((code) => {
     process.exitCode = code;
   }).catch((error) => {

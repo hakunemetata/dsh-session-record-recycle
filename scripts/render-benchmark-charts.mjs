@@ -8,6 +8,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MIN_RESPONSE_ROUNDS, MIN_RESPONSE_SAMPLES } from "./lib/benchmark-report.mjs";
 
+import {
+  benchmarkArchivePath, benchmarkDelta, DEFAULT_SMALL_SAMPLES, MAX_SUMMARY_BYTES, RESPONSE_ROWS, validateSummary,
+} from "./lib/benchmark-summary.mjs";
+
+export { MAX_SUMMARY_BYTES, validateSummary };
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(HERE, "..");
 const W = 860;
@@ -15,18 +21,13 @@ const SANS =
   "system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif";
 const MONO =
   "ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace";
-export const MAX_SUMMARY_BYTES = 20000;
-const DEFAULT_INPUT = path.join(ROOT_DIR, "assets", "benchmark", "summary.json");
-const DEFAULT_OUT_DIR = path.join(ROOT_DIR, "assets", "benchmark");
+function packageBenchmarkDir() {
+  const { version } = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
+  return path.join(ROOT_DIR, benchmarkArchivePath(version));
+}
 
 const MIN_COMPARISON_ROUNDS = 3;
 const LOW_SAMPLE_N = 3;
-
-const RESPONSE_ROWS = [
-  ["previewMs", "会话操作预览"],
-  ["cleanupStatusMs", "清理进度查询"],
-  ["stateMs", "回收站列表刷新"],
-];
 
 export const CHART_FILES = Object.freeze([
   "cleanup-timing.light.svg",
@@ -74,268 +75,6 @@ export const THEMES = Object.freeze({
 
 const CONSOLE = THEMES;
 
-function fail(where, message) {
-  throw new Error(`摘要格式错误：${where} ${message}`);
-}
-
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function requireField(object, key, where) {
-  if (!Object.hasOwn(object, key)) fail(`${where}.${key}`, "缺少必需字段");
-  return object[key];
-}
-
-function readNullableNumber(object, key, where, options = {}) {
-  const { integer = false, min = 0 } = options;
-  const label = `${where}.${key}`;
-  const value = requireField(object, key, where);
-  if (value === null) return null;
-  if (typeof value !== "number" || !Number.isFinite(value)) fail(label, "必须是有限数值或 null");
-  if (value < min) fail(label, `必须不小于 ${min}`);
-  if (integer && !Number.isInteger(value)) fail(label, "必须是整数");
-  return value;
-}
-
-function readNumber(object, key, where, options = {}) {
-  const value = readNullableNumber(object, key, where, options);
-  if (value === null) fail(`${where}.${key}`, "不能为空");
-  return value;
-}
-
-function readOptionalNumber(object, key, where, options = {}) {
-  if (!Object.hasOwn(object, key)) return null;
-  return readNullableNumber(object, key, where, options);
-}
-
-function readOptionalBytes(object, where) {
-  return readOptionalNumber(object, "inputBytes", where, { integer: true, min: 0 });
-}
-
-function readRoundArray(object, key, where, n) {
-  if (!Object.hasOwn(object, key)) return null;
-  const value = object[key];
-  if (value === null) return null;
-  if (!Array.isArray(value)) fail(`${where}.${key}`, "必须是数值数组或 null");
-  if (value.length !== n) fail(`${where}.${key}`, `共 ${value.length} 个值，与 n=${n} 不一致`);
-  value.forEach((item, index) => {
-    if (typeof item !== "number" || !Number.isFinite(item) || item < 0) {
-      fail(`${where}.${key}[${index}]`, "必须是非负有限数值");
-    }
-  });
-  return value;
-}
-
-function normalizeVisibleMs(raw, where) {
-  if (raw === null) return null;
-  if (!isRecord(raw)) fail(where, "必须是对象或 null");
-  const n = readNumber(raw, "n", where, { integer: true, min: 0 });
-  const p50 = readNullableNumber(raw, "p50", where);
-  const p95 = readNullableNumber(raw, "p95", where);
-  const p99 = readOptionalNumber(raw, "p99", where);
-  readRoundArray(raw, "visibleRoundMs", where, n);
-  readRoundArray(raw, "roundMs", where, n);
-  if (p50 !== null && p95 !== null && p50 > p95) fail(where, "分位次序必须满足 p50 <= p95");
-  if (p95 !== null && p99 !== null && p95 > p99) fail(where, "分位次序必须满足 p95 <= p99");
-  if (n > 0) {
-    if (p50 === null) fail(`${where}.p50`, "n > 0 时不能为空");
-    if (p95 === null) fail(`${where}.p95`, "n > 0 时不能为空");
-    return { n, p50, p95, p99 };
-  }
-  return null;
-}
-
-function normalizeRangeMs(raw, where, roundKey) {
-  if (raw === null) return null;
-  if (!isRecord(raw)) fail(where, "必须是对象或 null");
-  const n = readNumber(raw, "n", where, { integer: true, min: 0 });
-  const median = readOptionalNumber(raw, "median", where);
-  const min = readOptionalNumber(raw, "min", where);
-  const max = readOptionalNumber(raw, "max", where);
-  readRoundArray(raw, roundKey, where, n);
-  if (roundKey !== "roundMs") readRoundArray(raw, "roundMs", where, n);
-  if (min !== null && median !== null && min > median) fail(where, "范围次序必须满足 min <= median");
-  if (median !== null && max !== null && median > max) fail(where, "范围次序必须满足 median <= max");
-  if (n > 0) {
-    if (median === null) fail(`${where}.median`, "n > 0 时不能为空");
-    if (min === null) fail(`${where}.min`, "n > 0 时不能为空");
-    if (max === null) fail(`${where}.max`, "n > 0 时不能为空");
-    return { n, median, min, max };
-  }
-  return null;
-}
-
-function normalizeClearCase(raw, index) {
-  const where = `cases[${index}]`;
-  if (!isRecord(raw)) fail(where, "必须是对象");
-  const sessions = readNumber(raw, "sessions", where, { integer: true, min: 1 });
-  const inputBytes = readOptionalBytes(raw, where);
-  const visibleRaw = requireField(raw, "visibleMs", where);
-  const releaseRaw = requireField(raw, "releaseMs", where);
-  const visibleMs = normalizeVisibleMs(visibleRaw, `${where}.visibleMs`);
-  const releaseMs = normalizeRangeMs(releaseRaw, `${where}.releaseMs`, "releaseRoundMs");
-  for (const [key, statRaw, statName] of [
-    ["visibleRoundMs", visibleRaw, "visibleMs"],
-    ["releaseRoundMs", releaseRaw, "releaseMs"],
-  ]) {
-    if (!Object.hasOwn(raw, key) || raw[key] === null) continue;
-    if (!isRecord(statRaw)) fail(`${where}.${key}`, `缺少对应的 ${statName} 统计对象`);
-    readRoundArray(raw, key, where, statRaw.n);
-  }
-  if (visibleMs !== null && releaseMs !== null && visibleMs.n !== releaseMs.n) {
-    fail(where, `同一档的列表消失与空间释放样本数必须一致（列表消失 n=${visibleMs.n}，空间释放 n=${releaseMs.n}）`);
-  }
-  const pickRounds = (...candidates) => {
-    for (const candidate of candidates) {
-      if (Array.isArray(candidate)) return candidate;
-    }
-    return null;
-  };
-  const visibleRounds = pickRounds(
-    isRecord(visibleRaw) ? visibleRaw.visibleRoundMs : null,
-    isRecord(visibleRaw) ? visibleRaw.roundMs : null,
-    raw.visibleRoundMs,
-  );
-  const releaseRounds = pickRounds(
-    isRecord(releaseRaw) ? releaseRaw.releaseRoundMs : null,
-    isRecord(releaseRaw) ? releaseRaw.roundMs : null,
-    raw.releaseRoundMs,
-  );
-  if (visibleRounds !== null && releaseRounds !== null && visibleRounds.length !== releaseRounds.length) {
-    fail(where, "同一档的列表消失与空间释放逐轮样本数必须一致");
-  }
-  return { index, sessions, inputBytes, visibleMs, releaseMs };
-}
-
-function normalizeResponseMetric(raw, where) {
-  if (raw === null) return null;
-  if (!isRecord(raw)) fail(where, "必须是对象或 null");
-  const idleP95 = readNullableNumber(raw, "idleP95", where);
-  const activeP95 = readNullableNumber(raw, "activeP95", where);
-  const idleN = readNullableNumber(raw, "idleN", where, { integer: true, min: 0 });
-  const activeN = readNullableNumber(raw, "activeN", where, { integer: true, min: 0 });
-  const rounds = readNullableNumber(raw, "rounds", where, { integer: true, min: 0 });
-  const roundRaw = requireField(raw, "activeRoundP95Ms", where);
-  let activeRoundP95Ms = null;
-  if (roundRaw !== null) {
-    if (!Array.isArray(roundRaw)) fail(`${where}.activeRoundP95Ms`, "必须是数值数组或 null");
-    roundRaw.forEach((item, index) => {
-      if (typeof item !== "number" || !Number.isFinite(item) || item < 0) {
-        fail(`${where}.activeRoundP95Ms[${index}]`, "必须是非负有限数值");
-      }
-    });
-    activeRoundP95Ms = roundRaw;
-  }
-  if (rounds !== null) {
-    if (activeRoundP95Ms === null) {
-      if (rounds !== 0) fail(`${where}.activeRoundP95Ms`, `rounds=${rounds} 时不能为空`);
-    } else if (activeRoundP95Ms.length !== rounds) {
-      fail(`${where}.activeRoundP95Ms`, `共 ${activeRoundP95Ms.length} 个值，与 rounds=${rounds} 不一致`);
-    }
-  } else if (activeRoundP95Ms !== null && activeRoundP95Ms.length > 0) {
-    fail(`${where}.rounds`, "存在逐轮 P95 数组时不能为空");
-  }
-  return { idleP95, activeP95, idleN, activeN, rounds, activeRoundP95Ms };
-}
-
-function normalizeResponseCase(raw, index) {
-  const where = `responseCases[${index}]`;
-  if (!isRecord(raw)) fail(where, "必须是对象");
-  const sessions = readNumber(raw, "sessions", where, { integer: true, min: 1 });
-  let background = null;
-  if (Object.hasOwn(raw, "background") && raw.background !== null) {
-    if (typeof raw.background !== "string") fail(`${where}.background`, "必须是字符串或 null");
-    background = raw.background;
-  }
-  const previewMs = normalizeResponseMetric(requireField(raw, "previewMs", where), `${where}.previewMs`);
-  const cleanupStatusMs = normalizeResponseMetric(
-    requireField(raw, "cleanupStatusMs", where),
-    `${where}.cleanupStatusMs`,
-  );
-  const stateMs = normalizeResponseMetric(requireField(raw, "stateMs", where), `${where}.stateMs`);
-  return { index, sessions, background, previewMs, cleanupStatusMs, stateMs };
-}
-
-const VERSION_PATTERN = /^v?\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
-
-function normalizeVersion(raw, where) {
-  if (typeof raw !== "string" || raw.length === 0) fail(where, "必须是非空版本字符串");
-  if (raw.length > 24 || !VERSION_PATTERN.test(raw)) fail(where, "版本格式不合法");
-  return raw;
-}
-
-function normalizeComparisonCase(raw, index) {
-  const where = `comparison.cases[${index}]`;
-  if (!isRecord(raw)) fail(where, "必须是对象");
-  const sessions = readNumber(raw, "sessions", where, { integer: true, min: 1 });
-  const inputBytes = readOptionalBytes(raw, where);
-  const oldRaw = requireField(raw, "oldTotalMs", where);
-  const newRaw = requireField(raw, "newTotalMs", where);
-  const oldTotalMs = normalizeRangeMs(oldRaw, `${where}.oldTotalMs`, "roundMs");
-  const newTotalMs = normalizeRangeMs(newRaw, `${where}.newTotalMs`, "roundMs");
-  for (const [key, statRaw, statName] of [
-    ["oldRoundMs", oldRaw, "oldTotalMs"],
-    ["newRoundMs", newRaw, "newTotalMs"],
-  ]) {
-    if (!Object.hasOwn(raw, key) || raw[key] === null) continue;
-    if (!isRecord(statRaw)) fail(`${where}.${key}`, `缺少对应的 ${statName} 统计对象`);
-    readRoundArray(raw, key, where, statRaw.n);
-  }
-  if (oldTotalMs !== null && newTotalMs !== null && oldTotalMs.n !== newTotalMs.n) {
-    fail(where, `同一档两版的每轮样本数必须一致（旧版 n=${oldTotalMs.n}，新版 n=${newTotalMs.n}）`);
-  }
-  return { index, sessions, inputBytes, oldTotalMs, newTotalMs };
-}
-
-function normalizeComparison(raw) {
-  if (!isRecord(raw)) fail("comparison", "必须是对象");
-  const oldRaw = requireField(raw, "old", "comparison");
-  const newRaw = requireField(raw, "new", "comparison");
-  if (!isRecord(oldRaw)) fail("comparison.old", "必须是对象");
-  if (!isRecord(newRaw)) fail("comparison.new", "必须是对象");
-  const oldVersion = normalizeVersion(requireField(oldRaw, "version", "comparison.old"), "comparison.old.version");
-  const newVersion = normalizeVersion(requireField(newRaw, "version", "comparison.new"), "comparison.new.version");
-  const casesRaw = requireField(raw, "cases", "comparison");
-  if (!Array.isArray(casesRaw)) fail("comparison.cases", "必须是数组");
-  if (casesRaw.length === 0) fail("comparison.cases", "至少需要一个档位");
-  const cases = casesRaw
-    .map((item, index) => normalizeComparisonCase(item, index))
-    .sort((a, b) => a.sessions - b.sessions || a.index - b.index);
-  return { oldVersion, newVersion, cases };
-}
-
-function normalizeCases(rawCases) {
-  if (!Array.isArray(rawCases)) fail("cases", "必须是数组");
-  if (rawCases.length === 0) fail("cases", "至少需要一个档位");
-  return rawCases
-    .map((item, index) => normalizeClearCase(item, index))
-    .sort((a, b) => a.sessions - b.sessions || a.index - b.index);
-}
-
-function normalizeResponseCases(rawCases) {
-  if (!Array.isArray(rawCases)) fail("responseCases", "必须是数组");
-  if (rawCases.length === 0) fail("responseCases", "至少需要一个档位");
-  return rawCases
-    .map((item, index) => normalizeResponseCase(item, index))
-    .sort((a, b) => a.sessions - b.sessions || a.index - b.index);
-}
-
-/** 校验公开摘要中与图表有关的结构、数值与样本一致性。 */
-export function validateSummary(summary) {
-  if (!isRecord(summary)) fail("$", "必须是 JSON 对象");
-  const schemaVersion = requireField(summary, "schemaVersion", "$");
-  if (schemaVersion !== 1) fail("schemaVersion", "只支持版本 1");
-  const cases = normalizeCases(requireField(summary, "cases", "$"));
-  const responseCases = normalizeResponseCases(requireField(summary, "responseCases", "$"));
-  const comparison = normalizeComparison(requireField(summary, "comparison", "$"));
-  let targetVersion = null;
-  if (isRecord(summary.target) && typeof summary.target.version === "string" && summary.target.version.length > 0) {
-    targetVersion = summary.target.version;
-  }
-  const measuredOn = typeof summary.measuredOn === "string" && summary.measuredOn.length > 0 ? summary.measuredOn : null;
-  return { cases, responseCases, comparison, targetVersion, measuredOn };
-}
 function esc(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -847,12 +586,400 @@ function consoleVersionComparison(model, theme) {
   };
 }
 
+const PAIRED_THEMES = {
+  light: { baseline: "#925719", current: "#255F9E" },
+  dark: { baseline: "#F0B35C", current: "#7BB6F2" },
+};
+const PLOT_LEFT = 298;
+const PLOT_RIGHT = 445;
+const COMPARE_SIZES = [200, 1000];
+const DISAPPEAR_LABEL = "从列表消失";
+const FILES_DELETED_LABEL = "后台删完文件";
+const RESPONSE_LABELS = {
+  previewMs: "打开移入回收站确认框",
+  cleanupStatusMs: "查看后台清理进度",
+  stateMs: "刷新回收站列表",
+};
+const RESPONSE_PHASES = [["idle", "没在清理时"], ["active", "正在清理时"]];
+const LAST_TIME_ZERO = "上个压测版本为 0";
+const DELTA_NOTE = "百分比按四舍五入前的用时计算。上个压测版本用时为 0 时无法算百分比。";
+const REASON_LABELS = {
+  recipeId: "配方", seed: "seed", repeat: "正式轮数", smallSamples: "小档样本数",
+  "environment.system": "操作系统", "environment.arch": "架构", "environment.kernelRelease": "内核",
+  "environment.product": "系统版本", "environment.cpu": "CPU", "environment.disk": "磁盘",
+  "environment.node": "Node", "environment.zstd": "zstd",
+  inputBytes: "目标数据量", background: "背景负载",
+};
+const countLabel = (value) => value == null ? "—" : value.toLocaleString("en-US");
+
+function pairText(x, y, label, fill, { size = 16, anchor = "start", weight, mono = false } = {}) {
+  return `<text x="${x}" y="${y}" fill="${fill}"` + (size === 16 ? "" : ` font-size="${size}"`) +
+    (weight ? ` font-weight="${weight}"` : "") + (mono ? ' font-family="monospace"' : "") +
+    (anchor === "start" ? "" : ` text-anchor="${anchor}"`) + `>${esc(label)}</text>`;
+}
+
+function pairMarker(x, y, side, theme) {
+  return side === "baseline"
+    ? rect(x - 3.5, y - 3.5, 7, 7, { fill: theme.panel, stroke: theme.baseline, sw: 1.7 })
+    : circle(x, y, 4, { fill: theme.current });
+}
+
+function measurementLabel(entry) {
+  const { target, measuredOn } = entry;
+  return `${versionLabel(target.version)}${target.dirty ? "（工作树）" : ""} @ ${target.sha.slice(0, 7)} · ${measuredOn}`;
+}
+
+function pairHeader(model, theme, title, subtitle) {
+  const { baseline, current } = model;
+  const body = [
+    pairText(36, 65, title, theme.ink, { size: 38, weight: 600 }),
+    pairText(36, 99, subtitle, theme.ink2, { size: 20 }),
+    pairText(54, 130, baseline ? `上个压测版本 ${measurementLabel(baseline)}` : "暂无上个压测版本数据", theme.ink2),
+    pairMarker(41, 153, "current", theme),
+    pairText(54, 159, `当前版本 ${measurementLabel(current)}`, theme.ink2),
+  ];
+  if (baseline) body.push(pairMarker(41, 124, "baseline", theme));
+  return body;
+}
+
+function reasonText(reasons) {
+  return `${reasons.map((reason) => REASON_LABELS[reason]).join("、")}不同，无法比较`;
+}
+
+function finishPairChart(title, description, theme, body, y, notes, model) {
+  const reasons = model.baseline?.reasons ?? [];
+  if (notes.length && (reasons.length || Object.keys(model.baseline?.caseIssues ?? {}).length)) {
+    notes = [...notes, "无法比较时，上个压测版本用时仅供参考。"];
+  }
+  if (reasons.length) notes = [reasonText(reasons), ...notes];
+  for (const note of notes) {
+    // Keep the environment/recipe reason legible when several fields differ.
+    const parts = note.split("、");
+    let label = "";
+    for (const part of parts) {
+      const next = label ? `${label}、${part}` : part;
+      if (estWidth(next, 16) > 768 && label) {
+        body.push(pairText(37, y, `${label}、`, theme.muted));
+        y += 24;
+        label = part;
+      } else label = next;
+    }
+    body.push(pairText(37, y, label, theme.muted));
+    y += 24;
+  }
+  return svgDoc(title, description, theme, ['<g font-size="16">', ...body, "</g>"], y + 10);
+}
+
+function pairCases(model, key) {
+  const baseline = new Map((model.baseline?.[key] ?? []).map((entry) => [entry.id, entry]));
+  const current = new Map(model.current[key].map((entry) => [entry.id, entry]));
+  return [...new Set([...current.keys(), ...baseline.keys()])].map((id) => {
+    const old = baseline.get(id);
+    const now = current.get(id);
+    const issues = model.baseline?.caseIssues[id] ?? [];
+    return { old, now, sessions: (now ?? old).sessions, background: (now ?? old).background, issues,
+      incompatible: model.baseline?.status === "incompatible" || issues.length > 0 };
+  }).sort((a, b) => a.sessions - b.sessions);
+}
+
+function clearPoint(entry, key, field) {
+  const stats = entry?.[key];
+  if (!stats) return { status: "缺测", n: null };
+  const { n } = stats;
+  const minimum = entry.sessions === 20 ? DEFAULT_SMALL_SAMPLES : LOW_SAMPLE_N;
+  if (n < minimum) return { status: "样本不足", n };
+  return { value: stats[field], n, low: field === "p95" && n === LOW_SAMPLE_N,
+    range: key === "releaseMs" ? [stats.min, stats.max] : null };
+}
+
+function responsePoint(metric, phase) {
+  const n = metric?.[`${phase}N`] ?? null;
+  if (metric?.[`${phase}P95`] == null || metric.idleN === null || metric.activeN === null || metric.rounds === null) {
+    return { status: "缺测", n };
+  }
+  if (metric.rounds < MIN_RESPONSE_ROUNDS ||
+    Math.min(metric.idleN, metric.activeN) < MIN_RESPONSE_SAMPLES * metric.rounds) {
+    return { status: "样本不足", n };
+  }
+  return { value: metric[`${phase}P95`], n };
+}
+
+function pairResult(old, now, tier, format) {
+  return { old, now, format, incompatible: tier.incompatible,
+    delta: tier.incompatible ? null : benchmarkDelta(old.value, now.value) };
+}
+
+function samplePair(old, now, paired) {
+  return `${countLabel(old)}${paired && old != null && now != null ? " → " : " / "}${countLabel(now)}`;
+}
+
+function axisValues(pair) {
+  // Keep an incompatible baseline off the current measurement's scale.
+  const values = (point) => point.range ?? [point.value ?? 0];
+  return [...values(pair.now), ...(pair.incompatible ? [] : values(pair.old))];
+}
+
+function pairAxis(axis, y, bottom, theme, unit) {
+  const grid = [];
+  const labels = [];
+  for (const tick of axis.ticks) {
+    const x = pairX(tick, axis);
+    grid.push(`M${x} ${y + 6}V${bottom}`);
+    labels.push(pairText(x, y, tickLabel(tick, axis.step), theme.muted, { anchor: "middle", mono: true }));
+  }
+  return [
+    `<path d="${grid.join("")}" fill="none" stroke="${theme.rule}"/>`,
+    ...labels,
+    pairText(PLOT_RIGHT + 22, y, unit, theme.muted, { mono: true }),
+  ];
+}
+
+function pairX(value, axis) {
+  return Math.round((PLOT_LEFT + (value / axis.max) * (PLOT_RIGHT - PLOT_LEFT)) * 10) / 10;
+}
+
+function whisker(low, high, y, color) {
+  return `<path d="M${low} ${y - 3}v6m0 -3H${high}m0 -3v6" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+}
+
+function pairPlot(pair, y, axis, theme, divisor) {
+  const marks = [];
+  const oldX = pair.old.value === undefined || pair.incompatible ? null : pairX(pair.old.value / divisor, axis);
+  const nowX = pair.now.value === undefined ? null : pairX(pair.now.value / divisor, axis);
+  if (pair.delta) marks.push(line(oldX, y - 5, nowX, y + 5, theme.connector));
+  for (const [point, x, track, side] of [
+    [pair.old, oldX, y - 5, "baseline"], [pair.now, nowX, y + 5, "current"],
+  ]) {
+    if (x === null) continue;
+    if (point.range) marks.push(whisker(...point.range.map((value) => pairX(value / divisor, axis)), track, theme[side]));
+    marks.push(pairMarker(x, track, side, theme));
+  }
+  return marks;
+}
+
+function pairStatus(pair) {
+  if (pair.incompatible) return "无法比较";
+  if (pair.old.value === 0 && pair.now.value !== undefined) return LAST_TIME_ZERO;
+  return "";
+}
+
+function pairedReadings(pair, y, theme, columns = [556, 573, 685, 804]) {
+  const [oldX, arrowX, nowX, deltaX] = columns;
+  const status = pairStatus(pair);
+  const currentX = deltaX && status === LAST_TIME_ZERO
+    ? Math.min(nowX, Math.floor(deltaX - estWidth(status, 16) - 10))
+    : nowX;
+  const options = { size: 20, anchor: "end", mono: true };
+  const body = [];
+  for (const [point, x, side] of [[pair.old, oldX, "baseline"], [pair.now, currentX, "current"]]) {
+    if (point.value === undefined) body.push(pairText(x, y, point.status, theme.muted, { anchor: "end" }));
+    else body.push(pairText(x, y, `${pair.format(point.value)}${point.low ? "†" : ""}`, theme[side], options));
+  }
+  if (pair.delta) body.push(pairText(arrowX, y, "→", theme.muted, { anchor: "middle" }));
+  if (deltaX && (pair.delta || status)) {
+    const label = pair.delta?.label ?? status;
+    body.push(pairText(deltaX, y, label, theme.ink2, {
+      size: pair.delta && label.length < 10 && !label.includes("<") ? 20 : 16, anchor: "end",
+    }));
+  }
+  return body;
+}
+
+function tierHeading(theme, y, tier, detail) {
+  return [
+    rect(37, y + 1, 786, 38, { fill: theme.panel2, rx: 7 }),
+    pairText(54, y + 27, `${tier.sessions} 个会话`, theme.ink, { size: 23, weight: 600 }),
+    pairText(241, y + 26, bytesLabel((tier.now ?? tier.old).inputBytes), theme.ink2),
+    pairText(804, y + 26, tier.issues.length ? reasonText(tier.issues) : detail, theme.muted, { anchor: "end" }),
+  ];
+}
+
+const listMs = (value) => `${Math.round(value)} ms`;
+const responseMs = (value) => `${Math.round(Math.round(value * 100) / 10) / 10} ms`;
+const secondsValue = (value) => (Math.round(value / 100) / 10).toFixed(1);
+const releaseSeconds = (value) => `${secondsValue(value)} s`;
+
+function clearPair(tier, key, field, format) {
+  return pairResult(clearPoint(tier.old, key, field), clearPoint(tier.now, key, field), tier, format);
+}
+
+function pairedCleanup(model, theme) {
+  const title = "删除后多久消失、多久清完";
+  const body = pairHeader(model, theme, title, "点“彻底删除”后，多久从回收站列表消失？后台多久删完文件并完成清理？");
+  const tiers = pairCases(model, "cases").map((tier) => ({
+    ...tier, visible: ["p50", "p95"].map((p) => clearPair(tier, "visibleMs", p, listMs)),
+    release: clearPair(tier, "releaseMs", "median", releaseSeconds),
+  }));
+  const visibleAxis = makeAxis(Math.max(0, ...tiers.flatMap((tier) => tier.visible.flatMap(axisValues))), 3);
+  const releaseAxis = makeAxis(Math.max(0, ...tiers.flatMap((tier) => axisValues(tier.release))) / 1000, 3);
+  let y = 180;
+  if (tiers.length === 0) {
+    body.push(cPanel(theme, y, y + 68), pairText(54, y + 42, "暂无清空场景数据", theme.muted, { size: 20 }));
+    y += 80;
+  }
+  for (const tier of tiers) {
+    const { visible, release, incompatible } = tier;
+    const sharedSamples = visible[0].old.n === release.old.n && visible[0].now.n === release.now.n;
+    const samples = (pair) => `n=${samplePair(pair.old.n, pair.now.n, !incompatible)}`;
+    body.push(cPanel(theme, y, y + 216), ...tierHeading(theme, y, tier,
+      sharedSamples && !tier.issues.length ? samples(release) : ""));
+    body.push(...pairAxis(visibleAxis, y + 60, y + 118, theme, "ms"));
+    body.push(...pairAxis(releaseAxis, y + 149, y + 185, theme, "s"));
+    body.push(line(54, y + 127, 804, y + 127, theme.rule));
+    for (const [pair, label, row, axis, divisor] of [
+      [visible[0], `${DISAPPEAR_LABEL} · 常见 P50`, y + 83, visibleAxis, 1],
+      [visible[1], `${DISAPPEAR_LABEL} · 较慢 P95`, y + 113, visibleAxis, 1],
+      [release, `${FILES_DELETED_LABEL} · 中位数`, y + 177, releaseAxis, 1000],
+    ]) {
+      body.push(pairText(54, row, label, theme.ink, { size: 20 }), ...pairPlot(pair, row - 6, axis, theme, divisor),
+        ...pairedReadings(pair, row, theme));
+    }
+    if (!sharedSamples || tier.issues.length) {
+      body.push(pairText(54, y + 60, samples(visible[0]), theme.muted));
+      body.push(pairText(54, y + 149, samples(release), theme.muted));
+    }
+    if (release.old.range || release.now.range) body.push(pairText(54, y + 200, "最快到最慢", theme.muted));
+    for (const [point, x, side] of [[release.old, 556, "baseline"], [release.now, 685, "current"]]) {
+      if (point.range) body.push(pairText(x, y + 200, `${point.range.map(secondsValue).join("–")} s`, theme[side],
+        { mono: true, anchor: "end" }));
+    }
+    y += 228;
+  }
+  return finishPairChart(title, "对比彻底删除后条目从回收站列表消失，以及后台删完文件的用时。", theme, body, y + 16, [
+    "P50（中位数）＝一半测量比它快；P95＝95% 的测量比它快。",
+    "n 是测量次数。† 只测 3 次时，P95 就是最慢那次。",
+    "后台删完文件指插件删完文件并完成记账，不含系统回收磁盘空间的时间。",
+    "变化按中位数计算；百分比与回归判定按原始记录精度计算，上个压测版本为 0 时无法算百分比。",
+  ], model);
+}
+
+function responsePair(tier, key, phase) {
+  return pairResult(responsePoint(tier.old?.[key], phase), responsePoint(tier.now?.[key], phase), tier, responseMs);
+}
+
+function pairedResponsiveness(model, theme) {
+  const title = "后台清理时，操作要等多久";
+  const body = pairHeader(model, theme, title, "对比没在清理和正在清理时的较慢等待（P95），越短越跟手。");
+  const tiers = pairCases(model, "responseCases").map((tier) => ({
+    ...tier, rows: RESPONSE_ROWS.map(([key]) => ({
+      label: RESPONSE_LABELS[key],
+      rounds: samplePair(tier.old?.[key]?.rounds, tier.now?.[key]?.rounds, !tier.incompatible),
+      pairs: RESPONSE_PHASES.map(([phase, label]) => ({ label, pair: responsePair(tier, key, phase) })),
+    })),
+  }));
+  const values = tiers.flatMap((tier) => tier.rows.flatMap((row) => row.pairs.flatMap(({ pair }) => axisValues(pair))));
+  const axis = makeAxis(Math.max(0, ...values), 3);
+  let y = 180;
+  if (tiers.length === 0) {
+    body.push(cPanel(theme, y, y + 68), pairText(54, y + 42, "暂无响应场景数据", theme.muted, { size: 20 }));
+    y += 80;
+  }
+  for (const tier of tiers) {
+    const backgroundNote = tier.background === "high" ? "背景：1 万会话 + 2,000 存储记录" : "";
+    body.push(cPanel(theme, y, y + 425), ...tierHeading(theme, y, tier, backgroundNote));
+    body.push(...pairAxis(axis, y + 63, y + 396, theme, "ms"));
+    tier.rows.forEach(({ label, rounds, pairs }, index) => {
+      const top = y + 86 + index * 118;
+      body.push(pairText(54, top, label, theme.ink, { size: 20, weight: 600 }));
+      body.push(pairText(804, top, `合格轮数 ${rounds}`, theme.muted, { anchor: "end" }));
+      pairs.forEach(({ label, pair }, phase) => {
+        const row = top + 26 + phase * 42;
+        body.push(pairText(54, row, label, theme.ink, { size: 20 }));
+        body.push(pairText(54, row + 19, `n=${samplePair(pair.old.n, pair.now.n, !tier.incompatible)}`, theme.muted));
+        body.push(...pairPlot(pair, row - 6, axis, theme, 1), ...pairedReadings(pair, row, theme));
+      });
+      if (index < tier.rows.length - 1) body.push(line(54, top + 94, 804, top + 94, theme.rule));
+    });
+    y += 437;
+  }
+  return finishPairChart(title, "对比没在清理和正在清理时打开确认框、查看进度、刷新列表的用时。", theme, body, y + 16, [
+    "每轮先算 P95（95% 请求不慢于此），再取各轮中位数。",
+    "每项操作每版至少 3 轮合格，每轮两个时段各至少 20 次有效请求。",
+    "n 是有效请求数；清理越快，正在清理时的样本可能越少。",
+    DELTA_NOTE,
+  ], model);
+}
+
+function pairedOverview(model, theme) {
+  const title = "比上个压测版本快还是慢";
+  const body = pairHeader(model, theme, title, "用时越短越好。条向左是比上个压测版本快，向右是比它慢。");
+  const clear = pairCases(model, "cases");
+  const response = pairCases(model, "responseCases");
+  const tiers = COMPARE_SIZES.map((size) => {
+    const cleanup = clear.find((tier) => tier.sessions === size) ?? {};
+    const probes = response.find((tier) => tier.sessions === size) ?? {};
+    return [
+      [`${DISAPPEAR_LABEL}（常见）`, clearPair(cleanup, "visibleMs", "p50", listMs)],
+      [`${FILES_DELETED_LABEL}（常见）`, clearPair(cleanup, "releaseMs", "median", releaseSeconds)],
+      ...RESPONSE_ROWS.map(([key]) => [RESPONSE_LABELS[key], responsePair(probes, key, "active")]),
+    ];
+  });
+  const pairs = tiers.flatMap((rows) => rows.map(([, pair]) => pair));
+  const changes = pairs.filter((pair) => pair.delta);
+  if (changes.length === 0) {
+    body.push(cPanel(theme, 180, 276),
+      pairText(54, 216, model.baseline ? "暂无可比较的主要指标" : "暂无上个压测版本数据", theme.ink, { size: 23 }));
+    if (model.baseline && !model.baseline.reasons.length) {
+      const issues = [...new Set(Object.values(model.baseline.caseIssues).flat())];
+      const detail = [
+        ...(issues.length ? [reasonText(issues)] : []),
+        ...(pairs.some((pair) => pairStatus(pair) === LAST_TIME_ZERO) ? ["上个压测版本用时为 0，无法计算变化"] : []),
+        ...(pairs.some((pair) => pair.old.status || pair.now.status) ? ["缺测或样本不足"] : []),
+      ];
+      body.push(pairText(54, 249, detail.join(" · "), theme.muted));
+    }
+    return finishPairChart(title, "目前没有可比较的两次实测用时。", theme, body, 302, [], model);
+  }
+  const axis = makeAxis(Math.max(0, ...changes.map((pair) => Math.abs(pair.delta.percent))), 2);
+  tiers.forEach((rows, index) => {
+    const x = 36 + index * 400;
+    const mid = x + 194;
+    const extent = 174;
+    body.push(rect(x, 180, 388, 529, { fill: theme.panel, stroke: theme.rule, rx: 8 }),
+      pairText(x + 18, 211, `${COMPARE_SIZES[index]} 个会话`, theme.ink, { size: 23, weight: 600 }));
+    for (const [position, label] of [[mid - extent, `−${axis.max}%`], [mid, "0%"], [mid + extent, `+${axis.max}%`]]) {
+      body.push(pairText(position, 239, label, theme.muted,
+        { anchor: position === mid ? "middle" : position < mid ? "start" : "end", mono: true }));
+    }
+    rows.forEach(([label, pair], row) => {
+      const y = 275 + row * 85;
+      body.push(pairText(x + 18, y, label, theme.ink, { size: 20, weight: 600 }));
+      const status = pair.delta?.label ?? (pairStatus(pair) || (pair.old.status ?? pair.now.status));
+      body.push(pairText(x + 368, y, status, theme.ink2, { size: 17, anchor: "end" }));
+      body.push(line(mid - extent, y + 13, mid + extent, y + 13, theme.rule),
+        line(mid, y + 4, mid, y + 22, theme.rule2));
+      if (pair.delta?.percent) {
+        const dx = Math.round(pair.delta.percent / axis.max * extent * 10) / 10;
+        const x2 = Math.round((mid + dx) * 10) / 10;
+        body.push(line(mid, y + 13, x2, y + 13, theme.ink2, 7));
+      }
+      const before = x + 143;
+      const after = x + 318;
+      body.push(...pairedReadings(pair, y + 47, theme, [before, mid, after, null]));
+      for (const [point, valueX, side] of [[pair.old, before, "baseline"], [pair.now, after, "current"]]) {
+        if (point.value === undefined) continue;
+        const width = estWidth(pair.format(point.value), 20, true);
+        body.push(pairMarker(valueX - width - 13, y + 41, side, theme));
+      }
+    });
+  });
+  return finishPairChart(title, "删除 200 或 1000 个会话时的五项用时变化，向左是更快，向右是更慢。",
+    theme, body, 738, ["后三项操作只看正在清理时的较慢用时（P95）。完整指标见图①②。", DELTA_NOTE], model);
+}
+
 function buildConsole(model) {
   const files = {};
   for (const [themeName, theme] of Object.entries(CONSOLE)) {
-    files[`cleanup-timing.${themeName}.svg`] = consoleCleanup(model, theme).svg;
-    files[`responsiveness.${themeName}.svg`] = consoleResponsiveness(model, theme).svg;
-    files[`version-comparison.${themeName}.svg`] = consoleVersionComparison(model, theme).svg;
+    if (model.schemaVersion === 2) {
+      const palette = { ...theme, ...PAIRED_THEMES[themeName] };
+      files[`cleanup-timing.${themeName}.svg`] = pairedCleanup(model, palette);
+      files[`responsiveness.${themeName}.svg`] = pairedResponsiveness(model, palette);
+      files[`version-comparison.${themeName}.svg`] = pairedOverview(model, palette);
+    } else {
+      files[`cleanup-timing.${themeName}.svg`] = consoleCleanup(model, theme).svg;
+      files[`responsiveness.${themeName}.svg`] = consoleResponsiveness(model, theme).svg;
+      files[`version-comparison.${themeName}.svg`] = consoleVersionComparison(model, theme).svg;
+    }
   }
   return files;
 }
@@ -869,9 +996,11 @@ export function renderCharts(summary) {
   return ordered;
 }
 
-export function writeCharts(summary, outDir = DEFAULT_OUT_DIR) {
+export function writeCharts(summary, outDir) {
   const files = renderCharts(summary);
-  const targetDir = path.resolve(outDir);
+  const targetDir = outDir !== undefined ? path.resolve(outDir)
+    : summary.target?.version ? path.join(ROOT_DIR, benchmarkArchivePath(summary.target.version))
+    : packageBenchmarkDir();
   fs.mkdirSync(targetDir, { recursive: true });
 
   const staged = [];
@@ -963,9 +1092,10 @@ function helpText() {
     "  node scripts/render-benchmark-charts.mjs [--input <file>] [--out-dir <dir>]",
     "",
     "选项：",
-    "  --input <file>    公开摘要 JSON 路径（默认 assets/benchmark/summary.json）",
-    "  --out-dir <dir>   六张 SVG 的输出目录（默认 assets/benchmark）",
+    "  --input <file>    公开摘要 JSON 路径（默认 assets/benchmark/v<package.version>/summary.json）",
+    "  --out-dir <dir>   六张 SVG 的输出目录（默认与输入摘要同目录）",
     "  --help, -h        显示本帮助",
+    "示例：node scripts/render-benchmark-charts.mjs --input assets/benchmark/v3.0.2/summary.json",
     "",
     "输出：cleanup-timing.light.svg / cleanup-timing.dark.svg /",
     "      responsiveness.light.svg / responsiveness.dark.svg /",
@@ -989,8 +1119,8 @@ function runCli(argv) {
     return;
   }
   try {
-    const inputPath = options.input === null ? DEFAULT_INPUT : path.resolve(options.input);
-    const outDir = options.outDir === null ? DEFAULT_OUT_DIR : path.resolve(options.outDir);
+    const inputPath = options.input === null ? path.join(packageBenchmarkDir(), "summary.json") : path.resolve(options.input);
+    const outDir = options.outDir ?? path.dirname(inputPath);
     const summary = readSummaryFile(inputPath);
     const written = writeCharts(summary, outDir);
     process.stdout.write(`已生成 ${written.length} 个图表：\n`);

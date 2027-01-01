@@ -19,6 +19,15 @@ npm test
 There are no install-time npm dependencies. The tests use synthetic data in
 temporary directories; they never read the user's DSH profile.
 
+The default suite includes small P1 performance/regression checks. The
+optional 1000-item offline-backlog acceptance run lives in
+`scripts/verify-p1-1000.mjs` and writes only into temp directories plus the
+ignored `.benchmark/` directory:
+
+```bash
+npm run test:p1:1000
+```
+
 ### DSH compatibility smoke
 
 The unit tests do not install DSH. To exercise the built plugin against a real

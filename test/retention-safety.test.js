@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { addSession, assertRecycleError, createWorld, exists } from "./helpers.js";
+import {
+  addImageObject,
+  addSession,
+  assertRecycleError,
+  createWorld,
+  exists,
+  imageReference,
+} from "./helpers.js";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -412,7 +419,10 @@ test("回拨只暂停新的到期提交，已提交目录继续清理，单调�
   const { world, service, store, clock } = await fixture(t);
   await service.updateRetentionSettings({ retentionDays: 7 });
   await move(world, "visible");
-  const committed = await move(world, "committed");
+  const committedImage = await addImageObject(world, "rollback-committed-image");
+  await addSession(world, { id: "committed", lines: [imageReference(committedImage.hash)] });
+  const committedPreview = await service.preview("committed");
+  const committed = await service.moveToTrash("committed", committedPreview.token);
   const broken = await addSession(world, { id: "broken", lines: ["{invalid"] });
   await service.purge(committed.itemId);
   await service.dispose();

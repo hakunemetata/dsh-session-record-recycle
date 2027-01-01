@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="796" viewBox="0 0 860 796" role="img" aria-labelledby="chart-title chart-desc" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+<title id="chart-title">比上个压测版本快还是慢</title>
+<desc id="chart-desc">删除 200 或 1000 个会话时的五项用时变化，向左是更快，向右是更慢。</desc>
+<rect x="0" y="0" width="860" height="796" fill="#161B21"/>
+<g font-size="16">
+<text x="36" y="65" fill="#F2F4F6" font-size="38" font-weight="600">比上个压测版本快还是慢</text>
+<text x="36" y="99" fill="#C8D0DA" font-size="20">用时越短越好。条向左是比上个压测版本快，向右是比它慢。</text>
+<text x="54" y="130" fill="#C8D0DA">上个压测版本 v3.0.2 @ a44608f · 2027-01-01</text>
+<circle cx="41" cy="153" r="4" fill="#7BB6F2"/>
+<text x="54" y="159" fill="#C8D0DA">当前版本 v3.1.0（工作树） @ f4574a6 · 2027-01-01</text>
+<rect x="37.5" y="120.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<rect x="36" y="180" width="388" height="529" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<text x="54" y="211" fill="#F2F4F6" font-size="23" font-weight="600">200 个会话</text>
+<text x="56" y="239" fill="#94A0AE" font-family="monospace">−100%</text>
+<text x="230" y="239" fill="#94A0AE" font-family="monospace" text-anchor="middle">0%</text>
+<text x="404" y="239" fill="#94A0AE" font-family="monospace" text-anchor="end">+100%</text>
+<text x="54" y="275" fill="#F2F4F6" font-size="20" font-weight="600">从列表消失（常见）</text>
+<text x="404" y="275" fill="#C8D0DA" font-size="17" text-anchor="end">+3.0%</text>
+<line x1="56" y1="288" x2="404" y2="288" stroke="#333D49" stroke-width="1"/>
+<line x1="230" y1="279" x2="230" y2="297" stroke="#4A5767" stroke-width="1"/>
+<line x1="230" y1="288" x2="235.2" y2="288" stroke="#C8D0DA" stroke-width="7"/>
+<text x="179" y="322" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">82 ms</text>
+<text x="354" y="322" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">84 ms</text>
+<text x="230" y="322" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="102.5" y="312.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="281" cy="316" r="4" fill="#7BB6F2"/>
+<text x="54" y="360" fill="#F2F4F6" font-size="20" font-weight="600">后台删完文件（常见）</text>
+<text x="404" y="360" fill="#C8D0DA" font-size="17" text-anchor="end">−49.4%</text>
+<line x1="56" y1="373" x2="404" y2="373" stroke="#333D49" stroke-width="1"/>
+<line x1="230" y1="364" x2="230" y2="382" stroke="#4A5767" stroke-width="1"/>
+<line x1="230" y1="373" x2="144.1" y2="373" stroke="#C8D0DA" stroke-width="7"/>
+<text x="179" y="407" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">4.9 s</text>
+<text x="354" y="407" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.5 s</text>
+<text x="230" y="407" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="102.5" y="397.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="281" cy="401" r="4" fill="#7BB6F2"/>
+<text x="54" y="445" fill="#F2F4F6" font-size="20" font-weight="600">打开移入回收站确认框</text>
+<text x="404" y="445" fill="#C8D0DA" font-size="17" text-anchor="end">−22.5%</text>
+<line x1="56" y1="458" x2="404" y2="458" stroke="#333D49" stroke-width="1"/>
+<line x1="230" y1="449" x2="230" y2="467" stroke="#4A5767" stroke-width="1"/>
+<line x1="230" y1="458" x2="190.9" y2="458" stroke="#C8D0DA" stroke-width="7"/>
+<text x="179" y="492" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.1 ms</text>
+<text x="354" y="492" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">7.8 ms</text>
+<text x="230" y="492" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="78.5" y="482.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="269" cy="486" r="4" fill="#7BB6F2"/>
+<text x="54" y="530" fill="#F2F4F6" font-size="20" font-weight="600">查看后台清理进度</text>
+<text x="404" y="530" fill="#C8D0DA" font-size="17" text-anchor="end">−78.8%</text>
+<line x1="56" y1="543" x2="404" y2="543" stroke="#333D49" stroke-width="1"/>
+<line x1="230" y1="534" x2="230" y2="552" stroke="#4A5767" stroke-width="1"/>
+<line x1="230" y1="543" x2="92.9" y2="543" stroke="#C8D0DA" stroke-width="7"/>
+<text x="179" y="577" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.9 ms</text>
+<text x="354" y="577" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.3 ms</text>
+<text x="230" y="577" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="78.5" y="567.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="269" cy="571" r="4" fill="#7BB6F2"/>
+<text x="54" y="615" fill="#F2F4F6" font-size="20" font-weight="600">刷新回收站列表</text>
+<text x="404" y="615" fill="#C8D0DA" font-size="17" text-anchor="end">−27.9%</text>
+<line x1="56" y1="628" x2="404" y2="628" stroke="#333D49" stroke-width="1"/>
+<line x1="230" y1="619" x2="230" y2="637" stroke="#4A5767" stroke-width="1"/>
+<line x1="230" y1="628" x2="181.4" y2="628" stroke="#C8D0DA" stroke-width="7"/>
+<text x="179" y="662" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">10.8 ms</text>
+<text x="354" y="662" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">7.8 ms</text>
+<text x="230" y="662" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="78.5" y="652.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="269" cy="656" r="4" fill="#7BB6F2"/>
+<rect x="436" y="180" width="388" height="529" fill="#1D242C" stroke="#333D49" stroke-width="1" rx="8"/>
+<text x="454" y="211" fill="#F2F4F6" font-size="23" font-weight="600">1000 个会话</text>
+<text x="456" y="239" fill="#94A0AE" font-family="monospace">−100%</text>
+<text x="630" y="239" fill="#94A0AE" font-family="monospace" text-anchor="middle">0%</text>
+<text x="804" y="239" fill="#94A0AE" font-family="monospace" text-anchor="end">+100%</text>
+<text x="454" y="275" fill="#F2F4F6" font-size="20" font-weight="600">从列表消失（常见）</text>
+<text x="804" y="275" fill="#C8D0DA" font-size="17" text-anchor="end">+2.3%</text>
+<line x1="456" y1="288" x2="804" y2="288" stroke="#333D49" stroke-width="1"/>
+<line x1="630" y1="279" x2="630" y2="297" stroke="#4A5767" stroke-width="1"/>
+<line x1="630" y1="288" x2="634" y2="288" stroke="#C8D0DA" stroke-width="7"/>
+<text x="579" y="322" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">172 ms</text>
+<text x="754" y="322" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">176 ms</text>
+<text x="630" y="322" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="490.5" y="312.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="669" cy="316" r="4" fill="#7BB6F2"/>
+<text x="454" y="360" fill="#F2F4F6" font-size="20" font-weight="600">后台删完文件（常见）</text>
+<text x="804" y="360" fill="#C8D0DA" font-size="17" text-anchor="end">−59.6%</text>
+<line x1="456" y1="373" x2="804" y2="373" stroke="#333D49" stroke-width="1"/>
+<line x1="630" y1="364" x2="630" y2="382" stroke="#4A5767" stroke-width="1"/>
+<line x1="630" y1="373" x2="526.3" y2="373" stroke="#C8D0DA" stroke-width="7"/>
+<text x="579" y="407" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">30.0 s</text>
+<text x="754" y="407" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">12.1 s</text>
+<text x="630" y="407" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="490.5" y="397.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="669" cy="401" r="4" fill="#7BB6F2"/>
+<text x="454" y="445" fill="#F2F4F6" font-size="20" font-weight="600">打开移入回收站确认框</text>
+<text x="804" y="445" fill="#C8D0DA" font-size="17" text-anchor="end">−44.0%</text>
+<line x1="456" y1="458" x2="804" y2="458" stroke="#333D49" stroke-width="1"/>
+<line x1="630" y1="449" x2="630" y2="467" stroke="#4A5767" stroke-width="1"/>
+<line x1="630" y1="458" x2="553.5" y2="458" stroke="#C8D0DA" stroke-width="7"/>
+<text x="579" y="492" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">16.5 ms</text>
+<text x="754" y="492" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">9.2 ms</text>
+<text x="630" y="492" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="478.5" y="482.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="669" cy="486" r="4" fill="#7BB6F2"/>
+<text x="454" y="530" fill="#F2F4F6" font-size="20" font-weight="600">查看后台清理进度</text>
+<text x="804" y="530" fill="#C8D0DA" font-size="17" text-anchor="end">−83.4%</text>
+<line x1="456" y1="543" x2="804" y2="543" stroke="#333D49" stroke-width="1"/>
+<line x1="630" y1="534" x2="630" y2="552" stroke="#4A5767" stroke-width="1"/>
+<line x1="630" y1="543" x2="485" y2="543" stroke="#C8D0DA" stroke-width="7"/>
+<text x="579" y="577" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">17.4 ms</text>
+<text x="754" y="577" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">2.9 ms</text>
+<text x="630" y="577" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="478.5" y="567.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="669" cy="571" r="4" fill="#7BB6F2"/>
+<text x="454" y="615" fill="#F2F4F6" font-size="20" font-weight="600">刷新回收站列表</text>
+<text x="804" y="615" fill="#C8D0DA" font-size="17" text-anchor="end">−46.5%</text>
+<line x1="456" y1="628" x2="804" y2="628" stroke="#333D49" stroke-width="1"/>
+<line x1="630" y1="619" x2="630" y2="637" stroke="#4A5767" stroke-width="1"/>
+<line x1="630" y1="628" x2="549" y2="628" stroke="#C8D0DA" stroke-width="7"/>
+<text x="579" y="662" fill="#F0B35C" font-size="20" font-family="monospace" text-anchor="end">17.4 ms</text>
+<text x="754" y="662" fill="#7BB6F2" font-size="20" font-family="monospace" text-anchor="end">9.3 ms</text>
+<text x="630" y="662" fill="#94A0AE" text-anchor="middle">→</text>
+<rect x="478.5" y="652.5" width="7" height="7" fill="#1D242C" stroke="#F0B35C" stroke-width="1.7"/>
+<circle cx="669" cy="656" r="4" fill="#7BB6F2"/>
+<text x="37" y="738" fill="#94A0AE">后三项操作只看正在清理时的较慢用时（P95）。完整指标见图①②。</text>
+<text x="37" y="762" fill="#94A0AE">百分比按四舍五入前的用时计算。上个压测版本用时为 0 时无法算百分比。</text>
+</g>
+</svg>
