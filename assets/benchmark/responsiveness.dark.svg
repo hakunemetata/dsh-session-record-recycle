@@ -28,19 +28,18 @@
 <text x="56" y="301" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">会话操作预览</text>
 <circle cx="462.96000000000004" cy="294" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="456.87" cy="294" r="6" fill="#7BB6F2"/>
-<text x="371.16" y="300" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">10.4 ms</text>
-<text x="468.87" y="282" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">10.1 ms</text>
+<text x="371.16" y="300" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">10.4 ms</text>
+<text x="468.87" y="282" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">10.1 ms</text>
 <text x="56" y="351" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">清理进度查询</text>
-<line x1="469.87199999999996" y1="344" x2="463.356" y2="344" stroke="#556477" stroke-width="1.5"/>
 <circle cx="460.87199999999996" cy="344" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="472.356" cy="344" r="6" fill="#7BB6F2"/>
-<text x="369.07" y="350" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">10.3 ms</text>
-<text x="484.36" y="332" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">10.9 ms</text>
+<text x="369.07" y="350" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">10.3 ms</text>
+<text x="484.36" y="332" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">10.9 ms</text>
 <text x="56" y="401" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">回收站列表刷新</text>
 <circle cx="465.39599999999996" cy="394" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="469.398" cy="394" r="6" fill="#7BB6F2"/>
-<text x="373.6" y="400" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">10.5 ms</text>
-<text x="481.4" y="382" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">10.8 ms</text>
+<text x="373.6" y="400" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">10.5 ms</text>
+<text x="481.4" y="382" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">10.8 ms</text>
 <line x1="56" y1="450" x2="804" y2="450" stroke="#333D49" stroke-width="1"/>
 <text x="56" y="478" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="24" fill="#F2F4F6" font-weight="600">1000 个会话</text>
 <text x="804" y="478" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE" text-anchor="end">高背景 / 3 轮</text>
@@ -48,20 +47,20 @@
 <line x1="514.938" y1="518" x2="559.404" y2="518" stroke="#556477" stroke-width="1.5"/>
 <circle cx="505.938" cy="518" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="568.404" cy="518" r="6" fill="#7BB6F2"/>
-<text x="414.14" y="524" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">12.9 ms</text>
-<text x="580.4" y="506" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">16.5 ms</text>
+<text x="414.14" y="524" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">12.9 ms</text>
+<text x="580.4" y="506" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">16.5 ms</text>
 <text x="56" y="575" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">清理进度查询</text>
 <line x1="507.28200000000004" y1="568" x2="576.2819999999999" y2="568" stroke="#556477" stroke-width="1.5"/>
 <circle cx="498.28200000000004" cy="568" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="585.2819999999999" cy="568" r="6" fill="#7BB6F2"/>
-<text x="406.48" y="574" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">12.4 ms</text>
-<text x="597.28" y="556" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">17.4 ms</text>
+<text x="406.48" y="574" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">12.4 ms</text>
+<text x="597.28" y="556" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">17.4 ms</text>
 <text x="56" y="625" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">回收站列表刷新</text>
 <line x1="515.46" y1="618" x2="575.412" y2="618" stroke="#556477" stroke-width="1.5"/>
 <circle cx="506.46000000000004" cy="618" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="584.412" cy="618" r="6" fill="#7BB6F2"/>
-<text x="414.66" y="624" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">12.9 ms</text>
-<text x="596.41" y="606" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">17.4 ms</text>
+<text x="414.66" y="624" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">12.9 ms</text>
+<text x="596.41" y="606" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">17.4 ms</text>
 <line x1="56" y1="674" x2="804" y2="674" stroke="#333D49" stroke-width="1"/>
 <text x="56" y="702" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="24" fill="#F2F4F6" font-weight="600">2000 个会话</text>
 <text x="804" y="702" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE" text-anchor="end">高背景 / 3 轮</text>
@@ -69,20 +68,20 @@
 <line x1="606.636" y1="742" x2="691.818" y2="742" stroke="#556477" stroke-width="1.5"/>
 <circle cx="597.636" cy="742" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="700.818" cy="742" r="6" fill="#7BB6F2"/>
-<text x="505.84" y="748" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">18.1 ms</text>
-<text x="712.82" y="730" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">24.1 ms</text>
+<text x="505.84" y="748" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">18.1 ms</text>
+<text x="712.82" y="730" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">24.1 ms</text>
 <text x="56" y="799" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">清理进度查询</text>
 <line x1="604.722" y1="792" x2="724.704" y2="792" stroke="#556477" stroke-width="1.5"/>
 <circle cx="595.722" cy="792" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="733.704" cy="792" r="6" fill="#7BB6F2"/>
-<text x="526.72" y="798" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">18 ms</text>
-<text x="661.7" y="780" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">26 ms</text>
+<text x="526.72" y="798" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">18 ms</text>
+<text x="661.7" y="780" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">26 ms</text>
 <text x="56" y="849" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="21" fill="#F2F4F6">回收站列表刷新</text>
 <line x1="613.944" y1="842" x2="742.452" y2="842" stroke="#556477" stroke-width="1.5"/>
 <circle cx="604.944" cy="842" r="6.8" fill="none" stroke="#9BA8B8" stroke-width="2"/>
 <circle cx="751.452" cy="842" r="6" fill="#7BB6F2"/>
-<text x="513.14" y="848" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#C8D0DA">18.6 ms</text>
-<text x="679.45" y="830" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#F2F4F6" font-weight="600">27 ms</text>
+<text x="513.14" y="848" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#9BA8B8">18.6 ms</text>
+<text x="679.45" y="830" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#7BB6F2" font-weight="600">27 ms</text>
 <text x="56" y="930" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE">仅绘制达到样本门槛的实测点（≥3 轮，每轮 ≥20 个样本）；</text>
 <text x="56" y="952" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#94A0AE">缺测或样本不足的点不绘制。</text>
 </svg>

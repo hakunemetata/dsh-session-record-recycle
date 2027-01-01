@@ -3,22 +3,22 @@
 // Usage:
 //   node scripts/stress-recycle.mjs quick
 //   node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref <SHA>
-//   node scripts/stress-recycle.mjs report --input .benchmark/<run>/raw.json --output assets/benchmark/summary.json
+//   node scripts/stress-recycle.mjs report --input ".benchmark/run-<id>/raw.json" \
+//     --history ".benchmark/history-<id>/history.json" --output assets/benchmark/summary.json
 //
 // All fixtures are synthetic and isolated in temporary directories. No real
 // DSH profile or user session data is read or modified.
 
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import zlib from "node:zlib";
-import { buildSummary } from "./lib/benchmark-report.mjs";
-import { createFixture, sleep } from "./lib/stress-fixtures.mjs";
+import { environmentInfo } from "./lib/benchmark-env.mjs";
+import { buildSummary, CLEAR_SIZES, MIN_RESPONSE_SAMPLES, RESPONSE_SIZES } from "./lib/benchmark-report.mjs";
+import { auditDirectory, auditEntries, auditExists, createFixture, sleep } from "./lib/stress-fixtures.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const scriptDir = path.dirname(scriptPath);
@@ -27,8 +27,6 @@ const hostScript = path.join(scriptDir, "lib", "stress-host.mjs");
 const API_PREFIX = "/dsh-session-record-recycle/api";
 const PROBE_PERIOD_MS = 50;
 const MB5 = 5_000_000;
-const CLEAR_SIZES = [20, 200, 1000, 2000];
-const RESPONSE_SIZES = [200, 1000, 2000];
 const activeChildren = new Set();
 const activeRoots = new Set();
 
@@ -39,7 +37,10 @@ function usage() {
     "  node scripts/stress-recycle.mjs full [--repeat N] [--seed N] [--target-ref REF] [--cases clear,response]",
     "       [--clear-sizes 20,200,1000,2000] [--response-sizes 200,1000,2000] [--small-samples N]",
     "       [--out <dir>] [--round-timeout-ms N]",
-    "  node scripts/stress-recycle.mjs report [--input raw.json] [--history history.json] [--output summary.json]",
+    "  node scripts/stress-recycle.mjs report --input <raw.json> [--history <history.json>] [--output <summary.json>]",
+    "  Published summary example:",
+    "    node scripts/stress-recycle.mjs report --input \".benchmark/run-<id>/raw.json\" \\",
+    "      --history \".benchmark/history-<id>/history.json\" --output assets/benchmark/summary.json",
   ].join("\n");
 }
 
@@ -64,15 +65,15 @@ function parseFlags(argv) {
 function intFlag(value, fallback, name, min = 1) {
   if (value === undefined) return fallback;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < min) throw new Error(`--${name} must be an integer >= ${min}`);
+  if (!Number.isSafeInteger(parsed) || parsed < min) throw new Error(`--${name} must be an integer >= ${min}`);
   return parsed;
 }
 
 function parseSizeList(value, fallback) {
   if (value === undefined) return fallback;
   const list = value.split(",").map((part) => Number(part.trim()));
-  if (list.length === 0 || list.some((n) => !Number.isInteger(n) || n < 1)) {
-    throw new Error("sizes must be comma-separated positive integers");
+  if (list.length === 0 || list.some((n) => !Number.isSafeInteger(n) || n < 1) || new Set(list).size !== list.length) {
+    throw new Error("sizes must be comma-separated unique positive integers");
   }
   return list;
 }
@@ -216,8 +217,7 @@ function childEnv(fixture) {
 }
 
 async function runRound(job, context) {
-  const base = await realTmpBase();
-  const root = await fsp.mkdtemp(path.join(base, "dsh-recycle-stress-"));
+  const root = await fsp.mkdtemp(path.join(context.tmpBase, "dsh-recycle-stress-"));
   activeRoots.add(root);
   const startedAt = performance.now();
   let fixture = null;
@@ -501,47 +501,43 @@ async function runRound(job, context) {
     }
 
     // Filesystem correctness assertions.
-    const manifestAfter = JSON.parse(await fsp.readFile(fixture.manifestPath, "utf8").catch(() => "{\"items\":[]}"));
+    const manifestAfter = await auditEntries(fixture.manifestPath, "items");
     const queuePath = path.join(fixture.recycleDir, "purge-queue.json");
-    const queueAfter = JSON.parse(await fsp.readFile(queuePath, "utf8").catch(() => "{\"entries\":[]}"));
+    const queueAfter = await auditEntries(queuePath, "entries");
     const journalPath = path.join(fixture.recycleDir, "journal.json");
-    const journalExists = await fsp.access(journalPath).then(() => true).catch(() => false);
+    const journalExists = await auditExists(journalPath);
 
-    let targetDirsRemaining = 0;
     let exclusiveRemaining = 0;
     let cacheRemaining = 0;
-    const checks = await Promise.all(fixture.targetItems.map(async (target) => {
-      const exists = await fsp.access(target.itemDir).then(() => true).catch(() => false);
-      return exists;
-    }));
-    targetDirsRemaining = checks.filter(Boolean).length;
+    const targetExists = await Promise.all(fixture.targetItems.map((target) => auditExists(target.itemDir)));
+    const targetDirsRemaining = targetExists.filter(Boolean).length;
     for (const image of fixture.exclusiveImages) {
       if (image.itemIndex === null) continue;
-      const exists = await fsp.access(image.objectPath).then(() => true).catch(() => false);
+      const exists = await auditExists(image.objectPath);
       if (exists) exclusiveRemaining += 1;
     }
     for (let i = 0; i < Math.min(20, fixture.items); i += 1) {
       const cacheFile = path.join(fixture.cacheDir, `${fixture.targetItems[i].sessionId}.json`);
-      if (await fsp.access(cacheFile).then(() => true).catch(() => false)) cacheRemaining += 1;
+      if (await auditExists(cacheFile)) cacheRemaining += 1;
     }
 
-    const sharedExists = await fsp.access(fixture.sharedImage.objectPath).then(() => true).catch(() => false);
-    const orphanExists = await fsp.access(fixture.orphanImage.objectPath).then(() => true).catch(() => false);
+    const sharedExists = await auditExists(fixture.sharedImage.objectPath);
+    const orphanExists = await auditExists(fixture.orphanImage.objectPath);
     const sentinelMissing = [];
     for (const [name, filePath] of Object.entries(fixture.sentinels)) {
-      const exists = await fsp.access(filePath).then(() => true).catch(() => false);
+      const exists = await auditExists(filePath);
       if (!exists) sentinelMissing.push(name);
     }
     let liveLogsMissing = 0;
     for (const logPath of fixture.liveLogSamplePaths) {
-      const exists = await fsp.access(logPath).then(() => true).catch(() => false);
+      const exists = await auditExists(logPath);
       if (!exists) liveLogsMissing += 1;
     }
-    const liveDirEntries = await fsp.readdir(path.join(fixture.sessionRoot, "background")).catch(() => []);
+    const liveDirEntries = await auditDirectory(path.join(fixture.sessionRoot, "background"));
     const liveDirsAlive = liveDirEntries.length;
     let storageFilesAlive = 0;
     if (fixture.backgroundStorages > 0) {
-      storageFilesAlive = (await fsp.readdir(fixture.storageDir).catch(() => [])).filter((name) => name.endsWith(".json")).length;
+      storageFilesAlive = (await auditDirectory(fixture.storageDir)).filter((name) => name.endsWith(".json")).length;
     }
 
     const removedSet = new Set(confirm?.json?.result?.removedIds ?? []);
@@ -550,8 +546,8 @@ async function runRound(job, context) {
       sentinelMissing.length + liveLogsMissing + extraRemoved +
       (liveDirsAlive !== fixture.backgroundSessions ? 1 : 0) +
       (fixture.backgroundStorages > 0 && storageFilesAlive !== fixture.backgroundStorages ? 1 : 0);
-    const targetResidue = targetDirsRemaining + (manifestAfter.items?.length ?? 0) +
-      (queueAfter.entries?.length ?? 0) + (journalExists ? 1 : 0);
+    const targetResidue = targetDirsRemaining + manifestAfter.length +
+      queueAfter.length + (journalExists ? 1 : 0);
     const sharedRetainedPct = sharedExists ? 100 : 0;
 
     if (wrongDeletions > 0) failures.push(`wrongDeletions=${wrongDeletions}`);
@@ -565,7 +561,9 @@ async function runRound(job, context) {
         if (state.errors > 0) failures.push(`probe ${name} had ${state.errors} errors`);
         const activeOk = state.samples.filter((x) => x.ok && x.plannedAt >= t0 && x.plannedAt <= tDrain).length;
         const idleOk = state.samples.filter((x) => x.ok && x.plannedAt >= armAt && x.plannedAt < t0).length;
-        if (activeOk < 20) failures.push(`probe ${name} active samples=${activeOk} < 20`);
+        if (activeOk < MIN_RESPONSE_SAMPLES) {
+          failures.push(`probe ${name} active samples=${activeOk} < ${MIN_RESPONSE_SAMPLES}`);
+        }
         if (idleOk < 40) failures.push(`probe ${name} idle samples=${idleOk} < 40`);
       }
     }
@@ -626,8 +624,8 @@ async function runRound(job, context) {
         sharedImagesAllRetained: sharedExists,
         targetResidue,
         targetDirsRemaining,
-        manifestRemaining: manifestAfter.items?.length ?? 0,
-        queueRemaining: queueAfter.entries?.length ?? 0,
+        manifestRemaining: manifestAfter.length,
+        queueRemaining: queueAfter.length,
         journalRemaining: journalExists ? 1 : 0,
         exclusiveImagesRemaining: exclusiveRemaining,
         projectionCacheRemaining: cacheRemaining,
@@ -692,81 +690,6 @@ async function runRound(job, context) {
   }
 }
 
-async function environmentInfo() {
-  let cpuModel = "";
-  try {
-    cpuModel = os.cpus()?.[0]?.model?.trim() ?? "";
-  } catch {
-    cpuModel = "";
-  }
-  const cpuCount = os.cpus()?.length ?? 0;
-  let blockBytes = null;
-  try {
-    const stat = fs.statfsSync(os.tmpdir());
-    blockBytes = stat.bsize ?? null;
-  } catch {
-    blockBytes = null;
-  }
-  let diskExtra = "";
-  try {
-    if (process.platform === "darwin") {
-      diskExtra = execFileSync("diskutil", ["info", "/"], { encoding: "utf8", timeout: 2000 })
-        .split("\n")
-        .find((line) => /File System Personality|Type \(Bundle\)/.test(line))
-        ?.split(":")[1]
-        ?.trim() ?? "";
-      const ssd = execFileSync("diskutil", ["info", "/"], { encoding: "utf8", timeout: 2000 })
-        .split("\n")
-        .find((line) => /Solid State/.test(line))
-        ?.split(":")[1]
-        ?.trim();
-      if (ssd) diskExtra = `${diskExtra ? `${diskExtra} ` : ""}${ssd === "Yes" ? "SSD" : "磁盘"}`;
-    }
-  } catch {
-    // best-effort only
-  }
-  const osLabel = process.platform === "darwin"
-    ? `macOS ${os.release()} ${os.arch()}`
-    : `${os.platform()} ${os.release()} ${os.arch()}`;
-  let zstdInfo = null;
-  let multiFrameStream = false;
-  let streamApi = false;
-  try {
-    streamApi = typeof zlib.createZstdDecompress === "function";
-    zstdInfo = process.versions.zstd ?? null;
-    const probe = Buffer.concat([
-      zlib.zstdCompressSync(Buffer.from("a")),
-      zlib.zstdCompressSync(Buffer.from("b")),
-    ]);
-    const dec = zlib.createZstdDecompress();
-    const chunks = [];
-    await new Promise((resolve) => {
-      dec.on("data", (chunk) => chunks.push(chunk));
-      dec.on("end", () => {
-        multiFrameStream = Buffer.concat(chunks).toString("utf8") === "ab";
-        resolve();
-      });
-      dec.on("error", () => resolve());
-      dec.end(probe);
-    });
-  } catch {
-    streamApi = false;
-    multiFrameStream = false;
-  }
-  return {
-    os: osLabel,
-    cpu: `${cpuModel || "unknown"} × ${cpuCount} 逻辑核`,
-    disk: `${diskExtra || "本地临时卷"} · ${blockBytes ?? "unknown"} B 块`,
-    node: process.version,
-    zstd: {
-      library: zstdInfo,
-      streamApi,
-      multiFrameStream,
-      pluginPath: multiFrameStream ? "native" : "fallback",
-    },
-  };
-}
-
 async function resolveTarget(targetRef) {
   const sha = execFileSync("git", ["rev-parse", "--verify", `${targetRef}^{commit}`], {
     cwd: projectRoot,
@@ -788,7 +711,8 @@ async function resolveTarget(targetRef) {
 }
 
 function buildJobs(flags, context) {
-  const cases = (flags.cases ?? "clear,response").split(",").map((part) => part.trim()).filter(Boolean);
+  const cases = [...new Set((flags.cases ?? "clear,response").split(",").map((part) => part.trim()).filter(Boolean))];
+  if (cases.length === 0) throw new Error("expected at least one case group");
   for (const item of cases) {
     if (item !== "clear" && item !== "response") throw new Error(`unknown case group: ${item}`);
   }
@@ -824,7 +748,14 @@ function buildJobs(flags, context) {
       }
     }
   }
-  return { jobs, recipe: { id: "p3-v1", seed: context.seed, repeat, probePeriodMs: PROBE_PERIOD_MS, smallSamples, clearSizes, responseSizes } };
+  return {
+    jobs,
+    recipe: {
+      id: "p3-v1", seed: context.seed, repeat, probePeriodMs: PROBE_PERIOD_MS, smallSamples, clearSizes, responseSizes,
+      cases,
+      ...(overrideTimeout === null ? {} : { roundTimeoutMs: overrideTimeout }),
+    },
+  };
 }
 
 async function writeJsonAtomic(filePath, value) {
@@ -839,6 +770,7 @@ async function runFull(flags) {
   const context = {
     seed,
     projectRoot,
+    tmpBase: await realTmpBase(),
     roundTimeoutMs: 900_000,
   };
   const targetRef = flags["target-ref"] ?? "HEAD";
@@ -859,7 +791,7 @@ async function runFull(flags) {
     command,
     recipe,
     target,
-    environment: await environmentInfo(),
+    environment: await environmentInfo(context.tmpBase),
     runs: [],
   };
   const startedAt = new Date().toISOString();
@@ -908,7 +840,9 @@ async function runFull(flags) {
 }
 
 async function runQuick(flags) {
-  const context = { seed: intFlag(flags.seed, 20261231, "seed", 0), projectRoot, roundTimeoutMs: 60_000 };
+  const context = {
+    seed: intFlag(flags.seed, 20261231, "seed", 0), projectRoot, tmpBase: await realTmpBase(), roundTimeoutMs: 60_000,
+  };
   const runId = `quick-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   const baseOut = path.resolve(projectRoot, flags.out ?? ".benchmark");
   const outDir = path.join(baseOut, runId);
@@ -929,7 +863,7 @@ async function runQuick(flags) {
     command: `node scripts/stress-recycle.mjs ${process.argv.slice(2).join(" ")}`,
     recipe: { id: "p3-quick", seed: context.seed, repeat: 1, probePeriodMs: PROBE_PERIOD_MS },
     target: await resolveTarget("HEAD").catch(() => ({ version: null, sha: null })),
-    environment: await environmentInfo(),
+    environment: await environmentInfo(context.tmpBase),
     runs: [run],
   };
   await writeJsonAtomic(path.join(outDir, "raw.json"), raw);
@@ -943,15 +877,10 @@ async function runReport(flags) {
   if (!flags.input) throw new Error("report requires --input <raw.json>");
   const output = path.resolve(projectRoot, flags.output ?? "assets/benchmark/summary.json");
   const raw = JSON.parse(await fsp.readFile(input, "utf8"));
-  if (flags.history) {
-    const historyPath = path.resolve(projectRoot, flags.history);
-    const history = JSON.parse(await fsp.readFile(historyPath, "utf8"));
-    if (history?.schemaVersion !== 1 || history?.mode !== "history" || !history?.comparison) {
-      throw new Error("--history must point to a history-mode raw report with comparison data");
-    }
-    raw.comparison = history.comparison;
-  }
-  const summary = buildSummary(raw);
+  const history = flags.history
+    ? JSON.parse(await fsp.readFile(path.resolve(projectRoot, flags.history), "utf8"))
+    : undefined;
+  const summary = buildSummary(raw, history);
   await writeJsonAtomic(output, summary);
   console.log(`summary written: ${path.relative(projectRoot, output)} (${Buffer.byteLength(JSON.stringify(summary), "utf8")} bytes compact)`);
   return 0;

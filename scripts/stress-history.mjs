@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { environmentInfo } from "./lib/benchmark-env.mjs";
-import { createFixture, sleep } from "./lib/stress-fixtures.mjs";
+import { RELEASE_TAGS } from "./lib/benchmark-report.mjs";
+import { auditDirectory, auditEntries, auditExists, createFixture, sleep } from "./lib/stress-fixtures.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const scriptDir = path.dirname(scriptPath);
@@ -23,8 +24,8 @@ const POLL_MS = 100;
 const activeChildren = new Set();
 const activeRoots = new Set();
 const SOURCE_TAGS = {
-  old: { ref: "v2.1.2", version: "2.1.2", sha: "ba94160f3da0a77e27692624911fbd4272ddfa05" },
-  new: { ref: "v3.0.2", version: "3.0.2", sha: "0799b5a68defce31bc9763877b635c9ee26c3e14" },
+  old: { ref: `v${RELEASE_TAGS.old.version}`, ...RELEASE_TAGS.old },
+  new: { ref: `v${RELEASE_TAGS.new.version}`, ...RELEASE_TAGS.new },
 };
 
 function usage() {
@@ -171,49 +172,43 @@ async function extractTag(spec, tmpBase) {
 }
 
 async function auditFixture(fixture, side) {
-  const manifestAfter = JSON.parse(await fsp.readFile(fixture.manifestPath, "utf8").catch(() => "{\"items\":[]}"));
+  const manifestAfter = await auditEntries(fixture.manifestPath, "items");
   const queueName = side === "old" ? "cleanup-backlog.json" : "purge-queue.json";
-  const queueAfter = JSON.parse(
-    await fsp.readFile(path.join(fixture.recycleDir, queueName), "utf8").catch(() => "{\"entries\":[]}"),
-  );
-  const journalExists = await fsp.access(path.join(fixture.recycleDir, "journal.json"))
-    .then(() => true)
-    .catch(() => false);
-  const targetExists = await Promise.all(
-    fixture.targetItems.map((target) => fsp.access(target.itemDir).then(() => true).catch(() => false)),
-  );
+  const queueAfter = await auditEntries(path.join(fixture.recycleDir, queueName), "entries");
+  const journalExists = await auditExists(path.join(fixture.recycleDir, "journal.json"));
+  const targetExists = await Promise.all(fixture.targetItems.map((target) => auditExists(target.itemDir)));
   const targetDirsRemaining = targetExists.filter(Boolean).length;
   let exclusiveRemaining = 0;
   for (const image of fixture.exclusiveImages) {
     if (image.itemIndex === null) continue;
-    if (await fsp.access(image.objectPath).then(() => true).catch(() => false)) exclusiveRemaining += 1;
+    if (await auditExists(image.objectPath)) exclusiveRemaining += 1;
   }
   let cacheRemaining = 0;
   for (let i = 0; i < Math.min(20, fixture.items); i += 1) {
     const cacheFile = path.join(fixture.cacheDir, `${fixture.targetItems[i].sessionId}.json`);
-    if (await fsp.access(cacheFile).then(() => true).catch(() => false)) cacheRemaining += 1;
+    if (await auditExists(cacheFile)) cacheRemaining += 1;
   }
-  const sharedExists = await fsp.access(fixture.sharedImage.objectPath).then(() => true).catch(() => false);
-  const orphanExists = await fsp.access(fixture.orphanImage.objectPath).then(() => true).catch(() => false);
+  const sharedExists = await auditExists(fixture.sharedImage.objectPath);
+  const orphanExists = await auditExists(fixture.orphanImage.objectPath);
   const sentinelMissing = [];
   for (const [name, filePath] of Object.entries(fixture.sentinels)) {
-    if (!(await fsp.access(filePath).then(() => true).catch(() => false))) sentinelMissing.push(name);
+    if (!(await auditExists(filePath))) sentinelMissing.push(name);
   }
   let liveLogsMissing = 0;
   for (const logPath of fixture.liveLogSamplePaths) {
-    if (!(await fsp.access(logPath).then(() => true).catch(() => false))) liveLogsMissing += 1;
+    if (!(await auditExists(logPath))) liveLogsMissing += 1;
   }
-  const liveDirsAlive = (await fsp.readdir(path.join(fixture.sessionRoot, "background")).catch(() => [])).length;
+  const liveDirsAlive = (await auditDirectory(path.join(fixture.sessionRoot, "background"))).length;
   let storagesAlive = 0;
   if (fixture.backgroundStorages > 0) {
-    storagesAlive = (await fsp.readdir(fixture.storageDir).catch(() => []))
+    storagesAlive = (await auditDirectory(fixture.storageDir))
       .filter((name) => name.endsWith(".json")).length;
   }
   const wrongDeletions = (!sharedExists ? 1 : 0) + (!orphanExists ? 1 : 0) + sentinelMissing.length +
     liveLogsMissing + (liveDirsAlive !== fixture.backgroundSessions ? 1 : 0) +
     (fixture.backgroundStorages > 0 && storagesAlive !== fixture.backgroundStorages ? 1 : 0);
-  const targetResidue = targetDirsRemaining + (manifestAfter.items?.length ?? 0) +
-    (queueAfter.entries?.length ?? 0) + (journalExists ? 1 : 0);
+  const targetResidue = targetDirsRemaining + manifestAfter.length +
+    queueAfter.length + (journalExists ? 1 : 0);
   return {
     wrongDeletions,
     sharedImageRetentionPct: sharedExists ? 100 : 0,
@@ -221,13 +216,13 @@ async function auditFixture(fixture, side) {
     targetDirsRemaining,
     exclusiveImagesRemaining: exclusiveRemaining,
     projectionCacheRemaining: cacheRemaining,
-    sentinelMissing,
+    sentinelsMissing: sentinelMissing,
     liveSessionsExpected: fixture.backgroundSessions,
     liveSessionsAlive: liveDirsAlive,
     storagesExpected: fixture.backgroundStorages,
     storagesAlive,
-    manifestRemaining: manifestAfter.items?.length ?? 0,
-    queueRemaining: queueAfter.entries?.length ?? 0,
+    manifestRemaining: manifestAfter.length,
+    queueRemaining: queueAfter.length,
     journalRemaining: journalExists ? 1 : 0,
   };
 }
@@ -251,8 +246,7 @@ function childEnv(fixture) {
 }
 
 async function runCompareRound(job, ctx) {
-  const base = await realTmpBase();
-  const root = await fsp.mkdtemp(path.join(base, "dsh-recycle-stress-"));
+  const root = await fsp.mkdtemp(path.join(ctx.tmpBase, "dsh-recycle-stress-"));
   activeRoots.add(root);
   const startedAt = performance.now();
   let fixture = null;
@@ -433,7 +427,7 @@ async function runCompareRound(job, ctx) {
     if (audit.targetResidue > 0) failures.push(`targetResidue=${audit.targetResidue}`);
     if (audit.exclusiveImagesRemaining > 0) failures.push(`exclusiveImagesRemaining=${audit.exclusiveImagesRemaining}`);
     if (audit.projectionCacheRemaining > 0) failures.push(`projectionCacheRemaining=${audit.projectionCacheRemaining}`);
-    if (audit.sentinelMissing.length > 0) failures.push(`sentinelMissing=${audit.sentinelMissing.join(",")}`);
+    if (audit.sentinelsMissing.length > 0) failures.push(`sentinelsMissing=${audit.sentinelsMissing.join(",")}`);
 
     child.send({ type: "finish" });
     const exit = await withTimeout(exitPromise, 15_000, "external host exit").catch(() => ({ code: null, signal: null }));
@@ -551,11 +545,11 @@ async function main() {
       version: JSON.parse(await fsp.readFile(path.join(projectRoot, "package.json"), "utf8")).version,
       sha: execFileSync("git", ["rev-parse", "HEAD"], { cwd: projectRoot, encoding: "utf8" }).trim(),
     },
-    environment: await environmentInfo(),
+    environment: await environmentInfo(tmpBase),
     runs: [],
     comparison: null,
   };
-  const ctx = { seed, roundTimeoutMs, modules };
+  const ctx = { seed, roundTimeoutMs, modules, tmpBase };
 
   try {
     const jobs = [];

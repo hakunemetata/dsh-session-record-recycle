@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // 由公开压测摘要生成六个确定性 SVG（三张图 × 浅色/深色）。
 // 只使用 Node 内置模块；不引用外部字体、脚本或位图。
-// 数据模型、样本门槛与数值口径保持不变；版式为 Console 仪器面板设计。
+// 版式为 Console 仪器面板设计。
 
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { MIN_RESPONSE_ROUNDS, MIN_RESPONSE_SAMPLES } from "./lib/benchmark-report.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(HERE, "..");
@@ -19,8 +19,6 @@ export const MAX_SUMMARY_BYTES = 20000;
 const DEFAULT_INPUT = path.join(ROOT_DIR, "assets", "benchmark", "summary.json");
 const DEFAULT_OUT_DIR = path.join(ROOT_DIR, "assets", "benchmark");
 
-const MIN_RESPONSE_ROUNDS = 3;
-const MIN_RESPONSE_SAMPLES_PER_ROUND = 20;
 const MIN_COMPARISON_ROUNDS = 3;
 const LOW_SAMPLE_N = 3;
 
@@ -55,7 +53,6 @@ export const THEMES = Object.freeze({
     idle: "#65768A",
     interval: "#3C4A5A",
     connector: "#AEBAC7",
-    onSeries: "#FFFFFF",
   }),
   dark: Object.freeze({
     paper: "#161B21",
@@ -72,7 +69,6 @@ export const THEMES = Object.freeze({
     idle: "#9BA8B8",
     interval: "#B5C1CE",
     connector: "#556477",
-    onSeries: "#13181E",
   }),
 });
 
@@ -535,7 +531,8 @@ function cResponseEligible(metric, valueKey, nKey) {
   const n = metric[nKey];
   const rounds = metric.rounds;
   if (value === null || value === undefined || n === null || rounds === null) return null;
-  if (rounds < 3 || n < 20 * rounds) return null;
+  // The report removes under-sampled pairs before producing these totals.
+  if (rounds < MIN_RESPONSE_ROUNDS || n < MIN_RESPONSE_SAMPLES * rounds) return null;
   return value;
 }
 
@@ -546,8 +543,11 @@ function consoleCleanup(model, theme) {
   }
   const panelTop = 132;
   const bandH = 108;
-  const panelBottom = 948;
-  const H = 984;
+  const bTop = 652;
+  const bBottom = bTop + 204;
+  const notesY = bBottom + 54;
+  const panelBottom = notesY + 56;
+  const H = panelBottom + 36;
   const out = [cPanel(theme, panelTop, panelBottom), ...cHeader(theme, "列表消失与空间释放", "确认后列表多久消失，后台清理完成后空间何时释放。", model)];
 
   // Header band
@@ -560,7 +560,6 @@ function consoleCleanup(model, theme) {
   const plotW = plotR - plotL;
   const centers = cases.map((_, i) => plotL + (plotW * (i + 0.5)) / cases.length);
   const colW = plotW / cases.length;
-  const bBottom = 838;
   for (let i = 0; i <= cases.length; i += 1) {
     const x = plotL + i * colW;
     out.push(line(x, panelTop, x, panelTop + bandH, theme.rule, 1));
@@ -602,12 +601,12 @@ function consoleCleanup(model, theme) {
     if (Math.abs(y50 - y95) > 3) out.push(line(x, y95, x, y50, theme.connector, 1.5));
     out.push(diamond(x, y95, 8, { fill: theme.series2 }));
     out.push(circle(x, y50, 5.8, { fill: theme.series1 }));
-    const dagger = c.visibleMs.n === 3 ? "†" : "";
+    const dagger = c.visibleMs.n === LOW_SAMPLE_N ? "†" : "";
     out.push(valueLabel(x, y95 - 19, `${Math.round(c.visibleMs.p95)} ms${dagger}`, "diamond", theme.series2, {
-      size: 22, fill: theme.ink, anchor: "middle", weight: 500,
+      size: 22, fill: theme.series2, anchor: "middle", weight: 500,
     }));
     out.push(valueLabel(x, y50 + 30, `${Math.round(c.visibleMs.p50)} ms`, "dot", theme.series1, {
-      size: 22, fill: theme.ink, anchor: "middle", weight: 500,
+      size: 22, fill: theme.series1, anchor: "middle", weight: 500,
     }));
   });
 
@@ -619,7 +618,6 @@ function consoleCleanup(model, theme) {
   item = cLegendItem(theme, 640 + 108, 610, "range", theme.interval, "范围");
   out.push(item.svg);
 
-  const bTop = 634;
   const yB = (v) => bBottom - (v / axB.max) * (bBottom - bTop);
   for (const tick of axB.ticks) {
     if (tick > 0) out.push(line(plotL, yB(tick), plotR, yB(tick), theme.rule, 1));
@@ -637,23 +635,23 @@ function consoleCleanup(model, theme) {
     out.push(line(x - 6, yMax, x + 6, yMax, theme.interval, 1.6));
     out.push(circle(x, yMed, 5.8, { fill: theme.series1 }));
     out.push(valueLabel(x, yMed - 17, `${fmtSec(c.releaseMs.median)} s`, "dot", theme.series1, {
-      size: 22, fill: theme.ink, anchor: "middle", weight: 500,
+      size: 22, fill: theme.series1, anchor: "middle", weight: 500,
     }));
     out.push(text(x, yMin + 30, `${fmtSec(c.releaseMs.min)}–${fmtSec(c.releaseMs.max)} s`, {
-      size: 19, fill: theme.ink2, mono: true, anchor: "middle",
+      size: 19, fill: theme.interval, mono: true, anchor: "middle",
     }));
   });
 
   const notes = [
     ...(lowNs.length > 0 ? [`† 大档 n=${lowNs.join("/")}，P95 为低样本描述值。`] : []),
-    "展示取整，判定用原始精度。",
+    "列表消失毫秒值展示取整，判定按原始记录（0.01 ms）。",
   ];
-  notes.forEach((lineText, i) => out.push(text(56, 892 + i * 23, lineText, { size: 17, fill: theme.muted })));
+  notes.forEach((lineText, i) => out.push(text(56, notesY + i * 23, lineText, { size: 17, fill: theme.muted })));
 
   return {
     svg: svgDoc(
       "列表消失与空间释放",
-      "确认后条目从列表消失的 P50 与 P95，以及后台清理完成后空间释放的中位数与最短–最长范围。大档 n=3 时 P95 为低样本描述值，展示取整，判定使用原始精度。",
+      "确认后条目从列表消失的 P50 与 P95，以及后台清理完成后空间释放的中位数与最短–最长范围。大档 n=3 时 P95 为低样本描述值。列表消失毫秒值展示取整，判定按原始记录（0.01 ms）。",
       theme, out, H,
     ),
     height: H,
@@ -693,6 +691,7 @@ function consoleResponsiveness(model, theme) {
   const plotR = 804;
   const plotW = plotR - plotL;
   const xAt = (ms) => plotL + (ms / ax.max) * plotW;
+  const connectorInset = 9;
   const out = [cPanel(theme, panelTop, panelBottom), ...cHeader(theme, "清理期间的响应", "高背景场景下，三路请求在清理期与空闲期的 P95（ms）。", model)];
 
   let item = cLegendItem(theme, 56, 146, "dot", theme.series1, "清理期间");
@@ -724,14 +723,16 @@ function consoleResponsiveness(model, theme) {
       out.push(text(56, cy + 7, row.label, { size: 21, fill: theme.ink }));
       const xi = row.idle !== null ? xAt(row.idle) : null;
       const xa = row.active !== null ? xAt(row.active) : null;
-      if (xi !== null && xa !== null && Math.abs(xa - xi) > 9) {
-        out.push(line(Math.min(xi, xa) + 9, cy, Math.max(xi, xa) - 9, cy, theme.connector, 1.5));
+      if (xi !== null && xa !== null) {
+        const start = Math.min(xi, xa) + connectorInset;
+        const end = Math.max(xi, xa) - connectorInset;
+        if (start < end) out.push(line(start, cy, end, cy, theme.connector, 1.5));
       }
       if (xi !== null) out.push(circle(xi, cy, 6.8, { fill: "none", stroke: theme.idle, sw: 2 }));
       if (xa !== null) out.push(circle(xa, cy, 6, { fill: theme.series1 }));
       if (xi !== null) {
         out.push(valueLabel(xi - 12, cy + 6, `${fmtMs(row.idle)} ms`, "none", theme.idle, {
-          size: 19, fill: theme.ink2, anchor: "end", weight: 400,
+          size: 19, fill: theme.idle, anchor: "end", weight: 400,
         }));
       }
       if (xa !== null) {
@@ -739,13 +740,13 @@ function consoleResponsiveness(model, theme) {
         const w = estWidth(label, 20, true);
         const anchorEnd = xa + 12 + w > plotR - 2;
         out.push(valueLabel(anchorEnd ? xa - 12 : xa + 12, cy - 12, label, "none", theme.series1, {
-          size: 20, fill: theme.ink, anchor: anchorEnd ? "end" : "start", weight: 600,
+          size: 20, fill: theme.series1, anchor: anchorEnd ? "end" : "start", weight: 600,
         }));
       }
     });
   });
 
-  out.push(text(56, notesY, "仅绘制达到样本门槛的实测点（≥3 轮，每轮 ≥20 个样本）；", { size: 17, fill: theme.muted }));
+  out.push(text(56, notesY, `仅绘制达到样本门槛的实测点（≥${MIN_RESPONSE_ROUNDS} 轮，每轮 ≥${MIN_RESPONSE_SAMPLES} 个样本）；`, { size: 17, fill: theme.muted }));
   out.push(text(56, notesY + 22, "缺测或样本不足的点不绘制。", { size: 17, fill: theme.muted }));
 
   return {
@@ -760,11 +761,12 @@ function consoleResponsiveness(model, theme) {
 
 function consoleVersionComparison(model, theme) {
   const pairs = model.comparison.cases.filter(
-    (c) => c.oldTotalMs && c.newTotalMs && c.oldTotalMs.n >= 3 && c.newTotalMs.n >= 3,
+    (c) => c.oldTotalMs && c.newTotalMs &&
+      c.oldTotalMs.n >= MIN_COMPARISON_ROUNDS && c.newTotalMs.n >= MIN_COMPARISON_ROUNDS,
   );
   if (pairs.length === 0) throw new Error("没有两版均达到样本门槛的历史对照数据");
   const maxSec = Math.max(...pairs.flatMap((c) => [c.oldTotalMs.max / 1000, c.newTotalMs.max / 1000]));
-  const ax = makeAxis(maxSec, 6);
+  const ax = makeAxis(maxSec * 1.2, 6);
   const panelTop = 162;
   const rulerY = panelTop + 40;
   const blocksTop = 234;
@@ -810,7 +812,7 @@ function consoleVersionComparison(model, theme) {
       const med = row.stat.median / 1000;
       const max = row.stat.max / 1000;
       out.push(text(56, cy - 2, row.label, { size: 20, fill: theme.ink }));
-      out.push(text(56, cy + 20, `${fmtSecValue(min)}–${fmtSecValue(max)} s`, { size: 17, fill: theme.muted, mono: true }));
+      out.push(text(56, cy + 20, `${fmtSecValue(min)}–${fmtSecValue(max)} s`, { size: 17, fill: theme.interval, mono: true }));
 
       out.push(line(xAt(min), cy - 15, xAt(max), cy - 15, theme.interval, 1.5));
       out.push(line(xAt(min), cy - 19, xAt(min), cy - 11, theme.interval, 1.5));
@@ -824,15 +826,11 @@ function consoleVersionComparison(model, theme) {
 
       const label = `${fmtSecValue(med)} s`;
       const lw = estWidth(label, 22, true);
-      let tx = xEnd + 10;
-      let anchor = "start";
-      let fill = theme.ink;
-      if (tx + lw > 804) {
-        tx = xEnd - 9;
-        anchor = "end";
-        fill = theme.onSeries;
+      if (xEnd + 10 + lw <= 804) {
+        out.push(text(xEnd + 10, cy + 7, label, { size: 22, fill: row.color, weight: 600, mono: true }));
+      } else {
+        out.push(text(xEnd, cy + 28, label, { size: 22, fill: row.color, weight: 600, mono: true, anchor: "end" }));
       }
-      out.push(text(tx, cy + 7, label, { size: 22, fill, weight: 600, mono: true, anchor }));
     }
   });
 

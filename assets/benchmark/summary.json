@@ -4,13 +4,13 @@
   "measuredOn": "2027-01-01",
   "seed": 20261231,
   "repeat": 3,
-  "command": "node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD --out .benchmark",
+  "command": "node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD",
   "target": {
     "version": "3.0.2",
     "sha": "a44608f5eeecc223ffe9e81420f889416f1fbb89"
   },
   "environment": {
-    "os": "macOS 27.3.0 arm64",
+    "os": "Darwin 27.3.0 arm64",
     "cpu": "Apple M4 × 10 逻辑核",
     "disk": "APFS SSD · 4096 B 块",
     "node": "v24.22.3",
@@ -19,7 +19,8 @@
       "streamApi": true,
       "multiFrameStream": true,
       "pluginPath": "native"
-    }
+    },
+    "kernelRelease": "27.3.0"
   },
   "cases": [
     {

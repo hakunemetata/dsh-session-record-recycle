@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.3] - 2027-01-01
 
 ### Added
 
@@ -19,6 +19,17 @@
   single hairline panels, measured values in tabular monospace, cool blue for
   cleanup/new/typical values and amber for old/P95, in paired paper/graphite
   light and dark themes.
+- Align benchmark chart value labels with their data markers: each value text
+  uses the same color as its point/bar, and range text matches the range line.
+  Document the rule in the benchmark chart spec and guard it in tests.
+
+### Fixed
+
+- Keep responsiveness connectors clear of the idle rings and add space between
+  the cleanup timing chart's release legend and its value labels.
+- Validate benchmark dates, environments, and both history sentinel field
+  names. Include history in the report CLI example and make the benchmark
+  reproduction steps work in Bash and zsh.
 
 ## [3.0.2] - 2026-12-31
 

@@ -11,67 +11,69 @@
 <rect x="261.15999999999997" y="131" width="14" height="9" fill="#2E6FB4" rx="2"/><text x="281.16" y="146" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="19" fill="#444E5A">v3.0.2 批量删除</text>
 <line x1="276" y1="202" x2="276" y2="744" stroke="#D6DCE3" stroke-width="1"/>
 <text x="276" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">0</text>
-<line x1="381.6" y1="202" x2="381.6" y2="744" stroke="#D6DCE3" stroke-width="1"/>
-<text x="381.6" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">20</text>
-<line x1="487.20000000000005" y1="202" x2="487.20000000000005" y2="744" stroke="#D6DCE3" stroke-width="1"/>
-<text x="487.2" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">40</text>
-<line x1="592.8" y1="202" x2="592.8" y2="744" stroke="#D6DCE3" stroke-width="1"/>
-<text x="592.8" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">60</text>
-<line x1="698.4000000000001" y1="202" x2="698.4000000000001" y2="744" stroke="#D6DCE3" stroke-width="1"/>
-<text x="698.4" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">80</text>
+<line x1="364" y1="202" x2="364" y2="744" stroke="#D6DCE3" stroke-width="1"/>
+<text x="364" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">20</text>
+<line x1="452" y1="202" x2="452" y2="744" stroke="#D6DCE3" stroke-width="1"/>
+<text x="452" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">40</text>
+<line x1="540" y1="202" x2="540" y2="744" stroke="#D6DCE3" stroke-width="1"/>
+<text x="540" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">60</text>
+<line x1="628" y1="202" x2="628" y2="744" stroke="#D6DCE3" stroke-width="1"/>
+<text x="628" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">80</text>
+<line x1="716" y1="202" x2="716" y2="744" stroke="#D6DCE3" stroke-width="1"/>
+<text x="716" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">100</text>
 <line x1="804" y1="202" x2="804" y2="744" stroke="#D6DCE3" stroke-width="1"/>
-<text x="804" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">100</text>
+<text x="804" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" fill="#5E6A78" text-anchor="middle">120</text>
 <line x1="276" y1="202" x2="804" y2="202" stroke="#B7C1CC" stroke-width="1.2"/>
 <text x="56" y="262" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="24" fill="#1E242B" font-weight="600">200 个会话</text>
 <text x="804" y="262" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78" text-anchor="end">约 1 GB / n=3</text>
 <text x="56" y="304" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="20" fill="#1E242B">v2.1.2 逐条删除</text>
-<text x="56" y="326" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78">9.2–9.3 s</text>
-<line x1="324.5206128" y1="291" x2="325.078392" y2="291" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="324.5206128" y1="287" x2="324.5206128" y2="295" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="325.078392" y1="287" x2="325.078392" y2="295" stroke="#3C4A5A" stroke-width="1.5"/>
-<path d="M276 297 H322.8388384 Q324.8388384 297 324.8388384 299 V313 Q324.8388384 315 322.8388384 315 H276 Z" fill="#A9661F"/>
-<text x="334.84" y="313" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#1E242B" font-weight="600">9.2 s</text>
+<text x="56" y="326" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#3C4A5A">9.2–9.3 s</text>
+<line x1="316.433844" y1="291" x2="316.89866" y2="291" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="316.433844" y1="287" x2="316.433844" y2="295" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="316.89866" y1="287" x2="316.89866" y2="295" stroke="#3C4A5A" stroke-width="1.5"/>
+<path d="M276 297 H314.699032 Q316.699032 297 316.699032 299 V313 Q316.699032 315 314.699032 315 H276 Z" fill="#A9661F"/>
+<text x="326.7" y="313" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#A9661F" font-weight="600">9.2 s</text>
 <text x="56" y="358" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="20" fill="#1E242B">v3.0.2 批量删除</text>
-<text x="56" y="380" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78">4.8–5.0 s</text>
-<line x1="301.130688" y1="345" x2="302.1872688" y2="345" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="301.130688" y1="341" x2="301.130688" y2="349" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="302.1872688" y1="341" x2="302.1872688" y2="349" stroke="#3C4A5A" stroke-width="1.5"/>
-<path d="M276 351 H299.1396112 Q301.1396112 351 301.1396112 353 V367 Q301.1396112 369 299.1396112 369 H276 Z" fill="#2E6FB4"/>
-<text x="311.14" y="367" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#1E242B" font-weight="600">4.8 s</text>
+<text x="56" y="380" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#3C4A5A">4.8–5.0 s</text>
+<line x1="296.94224" y1="345" x2="297.822724" y2="345" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="296.94224" y1="341" x2="296.94224" y2="349" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="297.822724" y1="341" x2="297.822724" y2="349" stroke="#3C4A5A" stroke-width="1.5"/>
+<path d="M276 351 H294.949676 Q296.949676 351 296.949676 353 V367 Q296.949676 369 294.949676 369 H276 Z" fill="#2E6FB4"/>
+<text x="306.95" y="367" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#2E6FB4" font-weight="600">4.8 s</text>
 <line x1="56" y1="414" x2="804" y2="414" stroke="#D6DCE3" stroke-width="1"/>
 <text x="56" y="442" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="24" fill="#1E242B" font-weight="600">1000 个会话</text>
 <text x="804" y="442" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78" text-anchor="end">约 5 GB / n=3</text>
 <text x="56" y="484" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="20" fill="#1E242B">v2.1.2 逐条删除</text>
-<text x="56" y="506" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78">43.4–44.6 s</text>
-<line x1="505.01957759999993" y1="471" x2="511.6232208" y2="471" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="505.01957759999993" y1="467" x2="505.01957759999993" y2="475" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="511.6232208" y1="467" x2="511.6232208" y2="475" stroke="#3C4A5A" stroke-width="1.5"/>
-<path d="M276 477 H504.1154416 Q506.1154416 477 506.1154416 479 V493 Q506.1154416 495 504.1154416 495 H276 Z" fill="#A9661F"/>
-<text x="516.12" y="493" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#1E242B" font-weight="600">43.6 s</text>
+<text x="56" y="506" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#3C4A5A">43.4–44.6 s</text>
+<line x1="466.849648" y1="471" x2="472.352684" y2="471" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="466.849648" y1="467" x2="466.849648" y2="475" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="472.352684" y1="467" x2="472.352684" y2="475" stroke="#3C4A5A" stroke-width="1.5"/>
+<path d="M276 477 H465.762868 Q467.762868 477 467.762868 479 V493 Q467.762868 495 465.762868 495 H276 Z" fill="#A9661F"/>
+<text x="477.76" y="493" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#A9661F" font-weight="600">43.6 s</text>
 <text x="56" y="538" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="20" fill="#1E242B">v3.0.2 批量删除</text>
-<text x="56" y="560" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78">29.3–30.3 s</text>
-<line x1="430.919688" y1="525" x2="436.2252432" y2="525" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="430.919688" y1="521" x2="430.919688" y2="529" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="436.2252432" y1="521" x2="436.2252432" y2="529" stroke="#3C4A5A" stroke-width="1.5"/>
-<path d="M276 531 H433.6848352 Q435.6848352 531 435.6848352 533 V547 Q435.6848352 549 433.6848352 549 H276 Z" fill="#2E6FB4"/>
-<text x="445.68" y="547" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#1E242B" font-weight="600">30.2 s</text>
+<text x="56" y="560" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#3C4A5A">29.3–30.3 s</text>
+<line x1="405.09974" y1="525" x2="409.521036" y2="525" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="405.09974" y1="521" x2="405.09974" y2="529" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="409.521036" y1="521" x2="409.521036" y2="529" stroke="#3C4A5A" stroke-width="1.5"/>
+<path d="M276 531 H407.070696 Q409.070696 531 409.070696 533 V547 Q409.070696 549 407.070696 549 H276 Z" fill="#2E6FB4"/>
+<text x="419.07" y="547" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#2E6FB4" font-weight="600">30.2 s</text>
 <line x1="56" y1="594" x2="804" y2="594" stroke="#D6DCE3" stroke-width="1"/>
 <text x="56" y="622" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="24" fill="#1E242B" font-weight="600">2000 个会话</text>
 <text x="804" y="622" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78" text-anchor="end">约 10 GB / n=3</text>
 <text x="56" y="664" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="20" fill="#1E242B">v2.1.2 逐条删除</text>
-<text x="56" y="686" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78">95.1–97.8 s</text>
-<line x1="777.9385536" y1="651" x2="792.6273551999999" y2="651" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="777.9385536" y1="647" x2="777.9385536" y2="655" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="792.6273551999999" y1="647" x2="792.6273551999999" y2="655" stroke="#3C4A5A" stroke-width="1.5"/>
-<path d="M276 657 H782.2791472000001 Q784.2791472000001 657 784.2791472000001 659 V673 Q784.2791472000001 675 782.2791472000001 675 H276 Z" fill="#A9661F"/>
-<text x="775.28" y="673" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#FFFFFF" font-weight="600" text-anchor="end">96.3 s</text>
+<text x="56" y="686" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#3C4A5A">95.1–97.8 s</text>
+<line x1="694.282128" y1="651" x2="706.522796" y2="651" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="694.282128" y1="647" x2="694.282128" y2="655" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="706.522796" y1="647" x2="706.522796" y2="655" stroke="#3C4A5A" stroke-width="1.5"/>
+<path d="M276 657 H697.565956 Q699.565956 657 699.565956 659 V673 Q699.565956 675 697.565956 675 H276 Z" fill="#A9661F"/>
+<text x="709.57" y="673" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#A9661F" font-weight="600">96.3 s</text>
 <text x="56" y="718" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="20" fill="#1E242B">v3.0.2 批量删除</text>
-<text x="56" y="740" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#5E6A78">74.8–77.8 s</text>
-<line x1="670.696104" y1="705" x2="686.5781856000001" y2="705" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="670.696104" y1="701" x2="670.696104" y2="709" stroke="#3C4A5A" stroke-width="1.5"/>
-<line x1="686.5781856000001" y1="701" x2="686.5781856000001" y2="709" stroke="#3C4A5A" stroke-width="1.5"/>
-<path d="M276 711 H669.736264 Q671.736264 711 671.736264 713 V727 Q671.736264 729 669.736264 729 H276 Z" fill="#2E6FB4"/>
-<text x="681.74" y="727" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#1E242B" font-weight="600">75.0 s</text>
+<text x="56" y="740" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#3C4A5A">74.8–77.8 s</text>
+<line x1="604.9134200000001" y1="705" x2="618.148488" y2="705" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="604.9134200000001" y1="701" x2="604.9134200000001" y2="709" stroke="#3C4A5A" stroke-width="1.5"/>
+<line x1="618.148488" y1="701" x2="618.148488" y2="709" stroke="#3C4A5A" stroke-width="1.5"/>
+<path d="M276 711 H603.78022 Q605.78022 711 605.78022 713 V727 Q605.78022 729 603.78022 729 H276 Z" fill="#2E6FB4"/>
+<text x="615.78" y="727" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="22" fill="#2E6FB4" font-weight="600">75.0 s</text>
 <text x="56" y="786" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#5E6A78">仅绘制两版均达到样本门槛的实测档位；</text>
 <text x="56" y="808" font-family="system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif" font-size="17" fill="#5E6A78">两版共用同一合成配方。</text>
 </svg>

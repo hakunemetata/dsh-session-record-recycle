@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { buildSummary, RELEASE_TAGS } from "../scripts/lib/benchmark-report.mjs";
+import { auditDirectory, auditEntries, auditExists } from "../scripts/lib/stress-fixtures.mjs";
 import {
   CHART_FILES,
   MAX_SUMMARY_BYTES,
@@ -18,6 +21,7 @@ import {
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(TEST_DIR, "..");
 const SCRIPT_PATH = path.join(ROOT_DIR, "scripts", "render-benchmark-charts.mjs");
+const REPORT_SCRIPT_PATH = path.join(ROOT_DIR, "scripts", "stress-recycle.mjs");
 const REAL_BENCHMARK_DIR = path.join(ROOT_DIR, "assets", "benchmark");
 const REAL_SUMMARY_PATH = path.join(REAL_BENCHMARK_DIR, "summary.json");
 const README_PATH = path.join(ROOT_DIR, "README.md");
@@ -41,7 +45,6 @@ const EXPECTED_THEMES = {
     idle: "#65768A",
     interval: "#3C4A5A",
     connector: "#AEBAC7",
-    onSeries: "#FFFFFF",
   },
   dark: {
     paper: "#161B21",
@@ -58,7 +61,6 @@ const EXPECTED_THEMES = {
     idle: "#9BA8B8",
     interval: "#B5C1CE",
     connector: "#556477",
-    onSeries: "#13181E",
   },
 };
 
@@ -241,15 +243,32 @@ function tempDir(t) {
   return dir;
 }
 
+function svgAttributes(markup) {
+  const attrs = {};
+  for (const attr of markup.matchAll(/([a-zA-Z][\w-]*)="([^"]*)"/g)) attrs[attr[1]] = attr[2];
+  return attrs;
+}
+
 function textEntries(svg) {
-  const entries = [];
-  const pattern = /<text\b([^>]*)>([^<]*)<\/text>/g;
-  for (const match of svg.matchAll(pattern)) {
-    const attrs = {};
-    for (const attr of match[1].matchAll(/([a-zA-Z-]+)="([^"]*)"/g)) attrs[attr[1]] = attr[2];
-    entries.push({ attrs, text: match[2] });
-  }
-  return entries;
+  return [...svg.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)]
+    .map((match) => ({ attrs: svgAttributes(match[1]), text: match[2] }));
+}
+
+function shapes(svg, tag) {
+  return [...svg.matchAll(new RegExp(`<${tag}\\b([^>]*)/>`, "g"))]
+    .map((match) => svgAttributes(match[1]));
+}
+
+function onlyMatch(entries, predicate, label) {
+  const matches = entries.filter(predicate);
+  assert.equal(matches.length, 1, label);
+  return matches[0];
+}
+
+function assertMarkerColor(entry, marker, attr, theme) {
+  assert.ok(marker[attr], `${entry.text} 的标记缺少 ${attr}`);
+  assert.equal(entry.attrs.fill, marker[attr], `${entry.text} 的文字色应与对应标记的 ${attr} 一致`);
+  assert.ok(![theme.ink, theme.ink2, theme.muted].includes(entry.attrs.fill), `${entry.text} 使用了中性色`);
 }
 
 function textContents(svg) {
@@ -410,7 +429,7 @@ test("图一：共享表头、数值直标、样本数与低样本说明", () =>
     texts.filter((text) => text === "† 大档 n=3，P95 为低样本描述值。").length,
     1,
   );
-  assert.ok(texts.includes("展示取整，判定用原始精度。"));
+  assert.ok(texts.includes("列表消失毫秒值展示取整，判定按原始记录（0.01 ms）。"));
   assert.equal(texts.filter((text) => text === "0").length, 2, "上下两个面板应各有零起点刻度");
 });
 
@@ -477,6 +496,177 @@ test("图三：版本标签、配对筛选、中位数与范围", () => {
   assert.equal(texts.filter((text) => /^\d+\.\d s$/.test(text)).length, 6);
   assert.ok(!texts.some((text) => /预测/.test(text)), "图三不应包含预测点");
   assert.ok(!texts.some((text) => /p99/i.test(text)), "图三不应显示 P99");
+});
+
+test("图一：浅深主题的每档数值与圆点、菱形及范围线同色，保留同值标签", () => {
+  const summary = makeSummary();
+  summary.cases.find((entry) => entry.sessions === 20).visibleMs.p95 = 28;
+  const files = renderCharts(summary);
+
+  for (const [name, theme] of Object.entries(EXPECTED_THEMES)) {
+    const svg = files[`cleanup-timing.${name}.svg`];
+    const labels = textEntries(svg);
+    const dots = shapes(svg, "circle").filter((circle) => Number(circle.r) === 5.8);
+    const diamonds = shapes(svg, "polygon").map((polygon) => {
+      const [top, right, bottom] = polygon.points.split(" ").map((point) => point.split(",").map(Number));
+      return { x: top[0], y: right[1], size: bottom[1] - top[1], fill: polygon.fill };
+    }).filter((diamond) => Math.abs(diamond.size - 16) < 0.01);
+    const ranges = shapes(svg, "line").filter((line) => line["stroke-width"] === "1.6");
+    const stems = ranges.filter((line) => line.x1 === line.x2);
+
+    assert.equal(dots.length, 8);
+    assert.equal(diamonds.length, 4);
+    assert.equal(stems.length, 4);
+    assert.equal(labels.filter((label) => label.text === "28 ms").length, 2);
+    const columnLabel = (pattern, x, y) => onlyMatch(labels,
+      ({ attrs, text }) => pattern.test(text) && Math.abs(Number(attrs.x) - x) < 70 && Math.abs(Number(attrs.y) - y) < 0.01,
+      `图一 ${name} 在 ${x},${y} 的数值标签`);
+    for (const dot of dots) {
+      const y = Number(dot.cy);
+      const visible = y < 574;
+      const label = columnLabel(visible ? / ms$/ : /^\d+\.\d s$/, Number(dot.cx), y + (visible ? 30 : -17));
+      assertMarkerColor(label, dot, "fill", theme);
+    }
+    for (const diamond of diamonds) {
+      const label = columnLabel(/ ms†?$/, diamond.x, diamond.y - 19);
+      assertMarkerColor(label, diamond, "fill", theme);
+    }
+    for (const stem of stems) {
+      const label = columnLabel(/–.* s$/, Number(stem.x1), Number(stem.y2) + 30);
+      assertMarkerColor(label, stem, "stroke", theme);
+      for (const y of [stem.y1, stem.y2]) {
+        const cap = onlyMatch(ranges, (line) => line.y1 === y && line.y2 === y &&
+          Number(line.x1) < Number(stem.x1) && Number(line.x2) > Number(stem.x1), "图一范围线端点");
+        assertMarkerColor(label, cap, "stroke", theme);
+      }
+    }
+  }
+});
+
+test("图一：空间释放的中位数标签与图例留有垂直间距", () => {
+  const summary = makeSummary();
+  const largest = summary.cases.find((entry) => entry.sessions === 2000);
+  Object.assign(largest.releaseMs, { median: 76_500, min: 75_000, max: 77_500 });
+  largest.releaseRoundMs = [75_000, 76_500, 77_500];
+  const files = renderCharts(summary);
+  for (const name of Object.keys(EXPECTED_THEMES)) {
+    const labels = textEntries(files[`cleanup-timing.${name}.svg`]);
+    const legend = onlyMatch(labels, ({ text }) => text === "中位数", `图一 ${name} 中位数图例`);
+    const value = onlyMatch(labels, ({ text }) => text === "76.5 s", `图一 ${name} 中位数标签`);
+    const labelTop = Number(value.attrs.y) - Number(value.attrs["font-size"]);
+    assert.ok(labelTop - Number(legend.attrs.y) >= 8, `图一 ${name} 中位数标签距图例不足 8 px`);
+  }
+});
+
+test("图二：近距离点省略连接线，其余连接线从左到右避开圆点与圆环", () => {
+  const summary = makeSummary();
+  const { previewMs } = summary.responseCases[0];
+  previewMs.activeP95 = 10.2;
+  previewMs.activeRoundP95Ms = [10.2, 10.2, 10.2];
+  const files = renderCharts(summary);
+  for (const [name, theme] of Object.entries(EXPECTED_THEMES)) {
+    const svg = files[`responsiveness.${name}.svg`];
+    const markers = shapes(svg, "circle").filter(({ r }) => r === "6" || r === "6.8");
+    const connectors = shapes(svg, "line").filter(({ stroke }) => stroke === theme.connector);
+    for (const { x1, y1, x2, y2 } of connectors) {
+      assert.ok(Number(x1) < Number(x2), `图二 ${name} 连接线在 y=${y1} 反向或长度为零`);
+      assert.equal(y1, y2);
+      const pair = markers.filter(({ cy }) => cy === y1).sort((a, b) => Number(a.cx) - Number(b.cx));
+      assert.equal(pair.length, 2, `图二 ${name} 在 y=${y1} 的连接线应有两个标记`);
+      const [left, right] = pair;
+      assert.ok(Number(x1) > Number(left.cx) + Number(left.r) + Number(left["stroke-width"] ?? 0) / 2);
+      assert.ok(Number(x2) < Number(right.cx) - Number(right.r) - Number(right["stroke-width"] ?? 0) / 2);
+    }
+    assert.equal(connectors.length, 3, `图二 ${name} 只应连接间距足够的三组点`);
+  }
+});
+
+test("图二：浅深主题的实心点和空心环分别与同一行的数值同色", () => {
+  const summary = makeSummary();
+  for (const route of ["previewMs", "cleanupStatusMs"]) {
+    const metric = summary.responseCases[0][route];
+    Object.assign(metric, { activeP95: 6.2, idleP95: 6.2, activeRoundP95Ms: [6.2, 6.2, 6.2] });
+  }
+  const files = renderCharts(summary);
+  for (const [name, theme] of Object.entries(EXPECTED_THEMES)) {
+    const svg = files[`responsiveness.${name}.svg`];
+    const labels = textEntries(svg).filter((entry) => entry.text.endsWith(" ms"));
+    const circles = shapes(svg, "circle");
+    const dots = circles.filter((circle) => Number(circle.r) === 6);
+    const rings = circles.filter((circle) => Number(circle.r) === 6.8);
+
+    assert.equal(dots.length, 6);
+    assert.equal(rings.length, 5);
+    assert.equal(labels.length, dots.length + rings.length);
+    assert.equal(labels.filter((label) => label.text === "6.2 ms").length, 4);
+    for (const marker of [...dots, ...rings]) {
+      const idle = Number(marker.r) === 6.8;
+      if (idle) assert.equal(marker.fill, "none");
+      const y = Number(marker.cy) + (idle ? 6 : -12);
+      const label = onlyMatch(labels, ({ attrs, text }) => {
+        if (Number(attrs.y) !== y) return false;
+        const left = Number(attrs.x);
+        const right = left + text.length * Number(attrs["font-size"]) * 0.60;
+        const x = Number(marker.cx);
+        return Math.abs(right - (x - 12)) < 0.01 || (!idle && Math.abs(left - (x + 12)) < 0.01);
+      }, `图二 ${name} 在 ${marker.cx},${marker.cy} 的数值标签`);
+      assertMarkerColor(label, marker, idle ? "stroke" : "fill", theme);
+    }
+  }
+});
+
+function assertComparisonLabels(svg, theme, expectedFallbacks) {
+  const labels = textEntries(svg);
+  const bars = shapes(svg, "path");
+  const lines = shapes(svg, "line");
+  let fallbackCount = 0;
+  assert.equal(bars.length, 6);
+  for (const bar of bars) {
+    const coordinates = /^M([\d.]+) ([\d.]+) H[\d.]+ Q([\d.]+) /.exec(bar.d);
+    assert.ok(coordinates, "应存在从零轴绘制的中位数条形");
+    const [left, top, right] = coordinates.slice(1).map(Number);
+    const cy = top + 9;
+    const label = onlyMatch(labels, ({ attrs, text }) => /^\d+\.\d s$/.test(text) &&
+      [cy + 7, cy + 28].includes(Number(attrs.y)), "图三每版每档的中位数标签");
+    assertMarkerColor(label, bar, "fill", theme);
+
+    const width = label.text.length * Number(label.attrs["font-size"]) * 0.60;
+    if (Number(label.attrs.y) === cy + 28) {
+      fallbackCount += 1;
+      assert.equal(label.text, "99.9 s");
+      assert.equal(label.attrs["text-anchor"], "end");
+      assert.ok(Math.abs(Number(label.attrs.x) - right) < 0.01, "备用标签应与条形右端对齐");
+      assert.ok(right - width >= left && right <= 804, "备用标签应完整落在条形横向范围");
+    } else {
+      assert.ok(Math.abs(Number(label.attrs.x) - (right + 10)) < 0.01, "常规标签应位于条形右侧");
+      assert.ok(Number(label.attrs.x) + width <= 804, "右侧标签应完整落在绘图区");
+    }
+
+    const interval = onlyMatch(labels, ({ attrs, text }) => /–.* s$/.test(text) && Number(attrs.y) === cy + 20,
+      "图三每版每档的范围标签");
+    const whisker = onlyMatch(lines, (line) => Number(line.y1) === cy - 15 && line.y1 === line.y2, "图三水平范围线");
+    assertMarkerColor(interval, whisker, "stroke", theme);
+    for (const x of [whisker.x1, whisker.x2]) {
+      const cap = onlyMatch(lines, (line) => line.x1 === x && line.x2 === x &&
+        Number(line.y1) === cy - 19 && Number(line.y2) === cy - 11, "图三范围线端点");
+      assertMarkerColor(interval, cap, "stroke", theme);
+    }
+  }
+  assert.equal(fallbackCount, expectedFallbacks);
+}
+
+test("图三：浅深主题的范围线和条形同色直标，窄空间下同值标签分别在条形下方右对齐", () => {
+  const summary = makeSummary();
+  const regular = renderCharts(summary);
+  const pair = summary.comparison.cases.find((entry) => entry.sessions === 1000);
+  // Keep the axis on its 120 s tick. At a 100 s maximum the axis adds another tick.
+  pair.oldTotalMs = { n: 3, median: 99_900, min: 98_900, max: 99_950 };
+  pair.newTotalMs = { n: 3, median: 99_900, min: 98_800, max: 99_950 };
+  const fallback = renderCharts(summary);
+  for (const [name, theme] of Object.entries(EXPECTED_THEMES)) {
+    assertComparisonLabels(regular[`version-comparison.${name}.svg`], theme, 0);
+    assertComparisonLabels(fallback[`version-comparison.${name}.svg`], theme, 2);
+  }
 });
 
 test("字节确定性：重复渲染、输入乱序与重复写入一致", (t) => {
@@ -852,10 +1042,7 @@ test("CLI：帮助、参数校验、直接运行落盘与导入无副作用", (t
   assert.deepEqual(fs.readdirSync(importDir), ["probe.mjs"]);
 });
 
-test("真实资产：重新渲染与已提交六图逐字节一致（若已生成）", (t) => {
-  if (!fs.existsSync(REAL_SUMMARY_PATH)) {
-    return t.skip("assets/benchmark/summary.json 尚未生成，跳过真实资产守卫");
-  }
+test("真实资产：重新渲染与已提交六图逐字节一致", (t) => {
   const stat = fs.statSync(REAL_SUMMARY_PATH);
   assert.ok(stat.isFile());
   assert.ok(stat.size < MAX_SUMMARY_BYTES, `summary.json 为 ${stat.size} 字节，应小于 20000 字节`);
@@ -878,16 +1065,22 @@ test("真实资产：重新渲染与已提交六图逐字节一致（若已生�
   }
 });
 
-test("README：性能实测段含三张双主题图引用且无禁用词（若存在）", (t) => {
-  if (!fs.existsSync(README_PATH)) return t.skip("README.md 不存在");
+test("README：性能实测段含三张双主题图、复现来源且无禁用词", () => {
   const readme = fs.readFileSync(README_PATH, "utf8");
   const heading = /^## 性能实测\s*$/m.exec(readme);
-  if (!heading) return t.skip("README 尚未包含「性能实测」段，跳过图示与用词守卫");
+  assert.ok(heading, "README 缺少「性能实测」段");
 
   const start = heading.index;
   const rest = readme.slice(start + heading[0].length);
   const next = /^## /m.exec(rest);
   const section = next ? rest.slice(0, next.index) : rest;
+  const intro = section.trimStart().split("\n")[0];
+  assert.match(intro, /主基线.*v3\.0\.2.*a44608f/);
+  assert.match(intro, /图 3.*v2\.1\.2.*v3\.0\.2/);
+  assert.match(section, /git archive "\$harness_sha" scripts\/stress-recycle\.mjs scripts\/lib/);
+  assert.match(section, /full --repeat 3 --seed 20261231 --target-ref HEAD/);
+  assert.match(section, /target_sha=.*a44608f5eeecc223ffe9e81420f889416f1fbb89/);
+  assert.match(section, /harness_sha=.*git rev-parse/);
 
   const pictures = [...section.matchAll(/<picture>([\s\S]*?)<\/picture>/g)].map((match) => match[1]);
   for (const name of Object.keys(CHART_TITLES)) {
@@ -906,4 +1099,320 @@ test("README：性能实测段含三张双主题图引用且无禁用词（若�
   for (const pattern of ABSOLUTE_PATH_PATTERNS) {
     assert.ok(!pattern.test(section), `性能实测段出现绝对路径样式：${pattern}`);
   }
+});
+
+test("npm 打包保留发布文档和七个基准资产，排除内部材料", (t) => {
+  const args = ["pack", "--dry-run", "--json", "--ignore-scripts"];
+  const npmCli = process.env.npm_execpath;
+  const viaNode = npmCli && path.basename(npmCli) === "npm-cli.js";
+  const pack = spawnSync(viaNode ? process.execPath : "npm", viaNode ? [npmCli, ...args] : args, {
+    cwd: ROOT_DIR,
+    env: { ...process.env, npm_config_cache: tempDir(t) },
+    encoding: "utf8",
+    shell: !viaNode && process.platform === "win32",
+    timeout: 30_000,
+  });
+  assert.equal(pack.status, 0, pack.error?.message ?? pack.stderr);
+  const [archive] = JSON.parse(pack.stdout);
+  const files = archive.files.map((file) => file.path);
+  const expected = ["summary.json", ...CHART_FILES].map((file) => `assets/benchmark/${file}`).sort();
+  assert.deepEqual(files.filter((file) => file.startsWith("assets/benchmark/")).sort(), expected);
+  for (const doc of ["docs/DETAIL.md", "docs/BENCHMARK.md"]) assert.ok(files.includes(doc), `打包缺少 ${doc}`);
+  assert.deepEqual(files.filter((file) => /^(?:docs\/design|\.benchmark|scripts|test)(?:\/|$)/.test(file)), []);
+});
+
+function makeReportInputs() {
+  const seed = 20261231;
+  const environment = {
+    os: "macOS 27.3.0 arm64",
+    cpu: "Fixture CPU",
+    disk: "Fixture SSD · 4096 B 块",
+    node: "v24.22.3",
+    zstd: { library: "1.5.7", streamApi: true, multiFrameStream: true, pluginPath: "native" },
+  };
+  const sizes = [200, 1000, 2000];
+  const raw = {
+    schemaVersion: 1,
+    mode: "full",
+    measuredOn: "2027-01-01",
+    command: "node scripts/stress-recycle.mjs full --out /private/tmp/local-results --target-ref local/branch",
+    recipe: { id: "p3-v1", seed, repeat: 3, probePeriodMs: 50, smallSamples: 2, clearSizes: [20, ...sizes], responseSizes: sizes },
+    target: { version: "3.0.2", sha: "a".repeat(40) },
+    environment,
+    runs: [],
+  };
+  const history = {
+    schemaVersion: 1,
+    mode: "history",
+    recipe: { id: "p3-history-v1", seed, repeat: 3, probePeriodMs: 100, sizes: [...sizes], warmup: true },
+    environment: structuredClone(environment),
+    runs: [],
+    comparison: { ...structuredClone(RELEASE_TAGS), cases: [] },
+  };
+  const workload = (size, high = false) => ({
+    items: size, sessions: size, inputBytes: size * 5_000_000, driver: "http",
+    backgroundSessions: high ? 10_000 : 100, backgroundStorages: high ? 2_000 : 100,
+  });
+  const passing = (index) => ({
+    index, warmup: index === 0, seed, status: "passed",
+    checks: { wrongDeletions: 0, targetResidue: 0, sharedImageRetentionPct: 100 },
+  });
+  for (const scenario of ["clear", "response"]) {
+    const response = scenario === "response";
+    for (const size of response ? sizes : raw.recipe.clearSizes) {
+      for (let index = 0; index <= (size === 20 ? 2 : 3); index += 1) {
+        const probes = {};
+        if (response) {
+          for (const name of ["preview", "cleanupStatus", "state"]) {
+            probes[name] = { activeMs: Array(20).fill(13), idleMs: Array(20).fill(6) };
+          }
+        }
+        raw.runs.push({
+          ...passing(index), scenario, caseId: response ? `response-${size}-high` : `clear-${size}`,
+          workload: workload(size, response), stagesMs: { visible: 10 + index, drain: 100 + index },
+          memory: { extraPeakRssBytes: 4096 }, probes,
+        });
+      }
+    }
+  }
+  for (const size of sizes) {
+    for (let index = 0; index <= 3; index += 1) {
+      const order = index === 2 ? ["new", "old"] : ["old", "new"];
+      for (const side of order) {
+        const old = side === "old";
+        history.runs.push({
+          ...passing(index), ...RELEASE_TAGS[side], caseId: `compare-${size}`, scenario: "compare",
+          mode: old ? "per-item" : "batch", side, workload: workload(size),
+          stagesMs: { total: (old ? 1_000 : 500) + index, pollPeriodMs: 100 },
+        });
+      }
+    }
+    history.comparison.cases.push({
+      sessions: size, inputBytes: workload(size).inputBytes,
+      oldTotalMs: { n: 3, median: 1002, min: 1001, max: 1003 },
+      newTotalMs: { n: 3, median: 502, min: 501, max: 503 },
+    });
+  }
+  return { raw, history };
+}
+
+test("公开摘要拒绝失败、缺轮、重复、未测或正确性不通过的 full", () => {
+  for (const [change, error] of [
+    [(raw) => { raw.mode = "quick"; }, /raw.mode/],
+    [(raw) => { raw.runs[0].status = "failed"; }, /clear-20 round 0.*did not pass/],
+    [(raw) => { raw.runs.pop(); }, /response-2000-high.*missing rounds/],
+    [(raw) => { raw.runs.shift(); }, /clear-20.*missing rounds/],
+    [(raw) => { raw.runs[2].index = 1; }, /clear-20 round 1.*duplicate round/],
+    [(raw) => { raw.runs[1].stagesMs.visible = null; }, /clear-20 round 1.*stagesMs.visible/],
+    [(raw) => { delete raw.runs[1].memory; }, /clear-20 round 1.*memory.extraPeakRssBytes/],
+    [(raw) => { raw.runs[1].checks.wrongDeletions = 1; }, /clear-20 round 1.*checks.wrongDeletions/],
+    [(raw) => { delete raw.runs[1].checks.sharedImageRetentionPct; }, /clear-20 round 1.*checks.sharedImageRetentionPct/],
+    [(raw) => { raw.runs[1].checks.targetResidue = 1; }, /clear-20 round 1.*checks.targetResidue/],
+    [(raw) => { raw.runs[1].checks.exclusiveImagesRemaining = 1; }, /clear-20 round 1.*checks.exclusiveImagesRemaining/],
+    [(raw) => { raw.runs[1].checks.sentinelsMissing = ["workspace"]; }, /clear-20 round 1.*checks.sentinelsMissing/],
+    [(raw) => { raw.correctness = { migration: false }; }, /raw.correctness.migration/],
+    [(raw) => { raw.comparison = {}; }, /raw.comparison.*--history/],
+  ]) {
+    const { raw } = makeReportInputs();
+    change(raw);
+    assert.throws(() => buildSummary(raw), error);
+  }
+});
+
+test("仅凭 full 原件生成摘要时仍校验实测日期与环境结构", () => {
+  for (const measuredOn of [undefined, 20270101, "2027-1-01", "2027-02-29", "2027-04-31", "2027-13-01"]) {
+    const { raw } = makeReportInputs();
+    raw.measuredOn = measuredOn;
+    assert.throws(() => buildSummary(raw), /raw\.measuredOn.*valid YYYY-MM-DD/);
+  }
+  for (const [key, invalid] of [
+    ["os", undefined], ["cpu", " "], ["disk", 4096], ["node", ""], ["kernelRelease", null],
+  ]) {
+    const { raw } = makeReportInputs();
+    raw.environment[key] = invalid;
+    assert.throws(() => buildSummary(raw), new RegExp(`raw\\.environment\\.${key}`));
+  }
+  for (const [key, invalid] of [
+    ["library", undefined], ["library", ""], ["streamApi", "true"],
+    ["multiFrameStream", 1], ["pluginPath", "unknown"],
+  ]) {
+    const { raw } = makeReportInputs();
+    raw.environment.zstd[key] = invalid;
+    assert.throws(() => buildSummary(raw), /raw\.environment\.zstd/);
+  }
+  const { raw } = makeReportInputs();
+  assert.throws(() => buildSummary({ ...raw, environment: undefined }), /raw\.environment/);
+  assert.throws(() => buildSummary({ ...raw, environment: { ...raw.environment, zstd: [] } }), /raw\.environment\.zstd/);
+
+  raw.measuredOn = "2028-02-29";
+  raw.environment.zstd = { library: null, streamApi: false, multiFrameStream: false, pluginPath: "fallback" };
+  const summary = buildSummary(raw);
+  assert.equal(summary.measuredOn, "2028-02-29");
+  assert.deepEqual(summary.environment.zstd, raw.environment.zstd);
+  assert.deepEqual(summary.comparison.cases, []);
+});
+
+test("历史轮次分别校验新旧哨兵字段，允许缺失或空数组", () => {
+  const { raw, history } = makeReportInputs();
+  assert.deepEqual(buildSummary(raw, history).comparison, history.comparison);
+
+  const { checks } = history.runs[2];
+  for (const [key, otherKey] of [["sentinelMissing", "sentinelsMissing"], ["sentinelsMissing", "sentinelMissing"]]) {
+    checks[key] = ["workspace"];
+    const error = new RegExp(`old, round 1.*checks\\.${key}.*expected no missing sentinels`);
+    assert.throws(() => buildSummary(raw, history), error);
+    checks[otherKey] = [];
+    assert.throws(() => buildSummary(raw, history), error);
+    checks[key] = [];
+    assert.deepEqual(buildSummary(raw, history).comparison, history.comparison);
+    delete checks[key];
+    delete checks[otherKey];
+  }
+});
+
+test("历史对照校验版本、配方、顺序、环境、正确性与配对统计", () => {
+  const valid = makeReportInputs();
+  assert.deepEqual(buildSummary(valid.raw, valid.history).comparison, valid.history.comparison);
+  for (const [change, error] of [
+    [(history) => { history.mode = "full"; }, /history.*history-mode/],
+    [(history) => { history.comparison.old.version = "2.1.1"; }, /history.comparison.old.*v2.1.2/],
+    [(history) => { history.comparison.new.sha = "a".repeat(40); }, /history.comparison.new.*v3.0.2/],
+    [(history) => { history.recipe.id = "p3-v1"; }, /history.recipe.id/],
+    [(history) => { history.recipe.seed++; }, /history.recipe.seed/],
+    [(history) => { history.recipe.sizes[2] = 3000; }, /history.recipe.sizes/],
+    [(history) => { history.recipe.repeat = 2; }, /history.recipe.repeat/],
+    [(history) => { history.recipe.warmup = false; }, /history.recipe.*warmup/],
+    [(history) => { history.recipe.probePeriodMs = 50; }, /history.recipe.probePeriodMs/],
+    [(history) => { history.environment.os = "other"; }, /history.environment.os/],
+    [(history) => { history.environment.disk = "other"; }, /history.environment.disk/],
+    [(history) => { history.environment.node = "v22.15.0"; }, /history.environment.node/],
+    [(history) => { history.environment.kernelRelease = "other"; }, /history.environment.kernelRelease/],
+    [(history) => { history.environment.zstd.pluginPath = "fallback"; }, /history.environment.zstd/],
+    [(history) => { history.runs.pop(); }, /history.runs.*24 paired rounds/],
+    [(history) => { [history.runs[4], history.runs[5]] = [history.runs[5], history.runs[4]]; }, /round 2.*out-of-order/],
+    [(history) => { history.runs[2].sha = "a".repeat(40); }, /old, round 1.*v2.1.2/],
+    [(history) => { history.runs[3].seed++; }, /new, round 1.*seed/],
+    [(history) => { history.runs[2].status = "failed"; }, /old, round 1.*did not pass/],
+    [(history) => { history.runs[2].checks.targetResidue = 1; }, /old, round 1.*targetResidue/],
+    [(history) => { history.runs[3].workload.inputBytes++; }, /new, round 1.*workload/],
+    [(history) => { history.comparison.cases[1].newTotalMs.n--; }, /1000 sessions.*newTotalMs/],
+    [(history) => { history.comparison.cases[1].oldTotalMs.median++; }, /1000 sessions.*oldTotalMs/],
+  ]) {
+    const { raw, history } = makeReportInputs();
+    change(history);
+    assert.throws(() => buildSummary(raw, history), error);
+  }
+
+  // Independently valid full recipes still need to match the history seed and repeat.
+  const otherSeed = makeReportInputs();
+  otherSeed.raw.recipe.seed++;
+  for (const run of otherSeed.raw.runs) run.seed++;
+  assert.throws(() => buildSummary(otherSeed.raw, otherSeed.history), /history.recipe.seed/);
+  const otherRepeat = makeReportInputs();
+  otherRepeat.raw.recipe.repeat = 2;
+  otherRepeat.raw.runs = otherRepeat.raw.runs.filter((run) => run.index !== 3);
+  assert.throws(() => buildSummary(otherRepeat.raw, otherRepeat.history), /history.recipe.repeat/);
+});
+
+test("响应聚合按轮、按路分别要求清理和空闲各 20 个有效样本", () => {
+  const { raw, history } = makeReportInputs();
+  const rounds = raw.runs.filter((run) => run.caseId === "response-200-high" && !run.warmup);
+  for (const [i, run] of rounds.entries()) {
+    run.probes.preview = { activeMs: Array([1, 58, 1][i]).fill(79), idleMs: Array(20).fill(98) };
+    run.probes.cleanupStatus = {
+      activeMs: Array(20).fill(55),
+      idleMs: [...Array(i === 1 ? 19 : 20).fill(42), null, -1, "42"],
+    };
+    run.probes.state = { activeMs: Array(20).fill(20 + i), idleMs: Array(20).fill(9 + i) };
+  }
+  const summary = buildSummary(raw, history);
+  const row = summary.responseCases[0];
+  assert.deepEqual(row.previewMs, { idleP95: 98, activeP95: 79, idleN: 20, activeN: 58, rounds: 1, activeRoundP95Ms: [79] });
+  assert.deepEqual(row.cleanupStatusMs, { idleP95: 42, activeP95: 55, idleN: 40, activeN: 40, rounds: 2, activeRoundP95Ms: [55, 55] });
+  assert.deepEqual(row.stateMs, { idleP95: 10, activeP95: 21, idleN: 60, activeN: 60, rounds: 3, activeRoundP95Ms: [20, 21, 22] });
+  for (const theme of ["light", "dark"]) {
+    const labels = textContents(renderCharts(summary)[`responsiveness.${theme}.svg`]);
+    for (const value of [98, 79, 55, 42]) assert.ok(!labels.includes(`${value} ms`));
+    for (const value of [10, 21]) assert.ok(labels.includes(`${value} ms`));
+  }
+
+  // With no eligible pairs, the aggregate contains no counts or P95 values.
+  for (const run of rounds) delete run.probes.preview;
+  assert.deepEqual(buildSummary(raw, history).responseCases[0].previewMs,
+    { idleP95: null, activeP95: null, idleN: 0, activeN: 0, rounds: 0, activeRoundP95Ms: [] });
+});
+
+test("公开复现命令由结构化配方生成，保留可复现选项并剔除私有路径", () => {
+  const { raw } = makeReportInputs();
+  const privateCommand = raw.command;
+  Object.assign(raw.recipe, { cases: ["response"], responseSizes: [200], roundTimeoutMs: 600_000 });
+  raw.runs = raw.runs.filter((run) => run.caseId === "response-200-high");
+  const summary = buildSummary(raw);
+  assert.equal(summary.command,
+    "node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD --cases response --response-sizes 200 --small-samples 2 --round-timeout-ms 600000");
+  assert.equal(raw.command, privateCommand);
+  assert.equal(summary.environment.os, "Darwin 27.3.0 arm64");
+  assert.equal(summary.environment.kernelRelease, "27.3.0");
+  assert.equal(raw.environment.os, "macOS 27.3.0 arm64");
+});
+
+test("报告 CLI 在临时目录验证输入，失败时既不创建也不覆盖摘要", (t) => {
+  const dir = tempDir(t);
+  const rawPath = path.join(dir, "raw.json");
+  const historyPath = path.join(dir, "history.json");
+  const output = path.join(dir, "published", "summary.json");
+  const { raw, history } = makeReportInputs();
+  const report = (rawInput, historyInput) => {
+    fs.writeFileSync(rawPath, JSON.stringify(rawInput));
+    fs.writeFileSync(historyPath, JSON.stringify(historyInput));
+    return spawnSync(process.execPath,
+      [REPORT_SCRIPT_PATH, "report", "--input", rawPath, "--history", historyPath, "--output", output],
+      { cwd: dir, encoding: "utf8", timeout: 30_000 });
+  };
+
+  const partial = { ...raw, runs: raw.runs.slice(0, -1) };
+  const missing = report(partial, history);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /missing rounds/);
+  assert.equal(fs.existsSync(path.dirname(output)), false);
+
+  const success = report(raw, history);
+  assert.equal(success.status, 0, success.stderr);
+  const published = fs.readFileSync(output, "utf8");
+  const summary = JSON.parse(published);
+  assert.deepEqual(summary.comparison.cases, history.comparison.cases);
+  assert.equal(summary.cases[0].visibleMs.n, 2);
+  assert.equal(summary.cases[0].visibleMs.p95, 12);
+  assert.equal(summary.cases[0].releaseMs.median, 101.5);
+  assert.doesNotMatch(published, /\/private\/tmp\/|local\/branch/);
+
+  const badPair = { ...history, environment: { ...history.environment, cpu: "Other CPU" } };
+  const failed = report(raw, badPair);
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /history.environment.cpu/);
+  assert.equal(fs.readFileSync(output, "utf8"), published);
+  assert.deepEqual(fs.readdirSync(path.dirname(output)), ["summary.json"]);
+});
+
+test("文件审计只将 ENOENT 视为空，其他读取错误及无效清单一律失败", async (t) => {
+  const dir = tempDir(t);
+  const missing = path.join(dir, "missing");
+  assert.deepEqual(await auditEntries(missing, "items"), []);
+  assert.deepEqual(await auditDirectory(missing), []);
+  assert.equal(await auditExists(missing), false);
+
+  const manifest = path.join(dir, "manifest.json");
+  fs.writeFileSync(manifest, JSON.stringify({ items: [{ id: "synthetic" }] }));
+  assert.deepEqual(await auditEntries(manifest, "items"), [{ id: "synthetic" }]);
+  assert.equal(await auditExists(manifest), true);
+  assert.deepEqual(await auditDirectory(dir), ["manifest.json"]);
+  await assert.rejects(auditEntries(manifest, "entries"), /expected entries array/);
+  fs.writeFileSync(manifest, "{");
+  await assert.rejects(auditEntries(manifest, "items"), SyntaxError);
+  await assert.rejects(auditDirectory(manifest), { code: "ENOTDIR" });
+
+  t.mock.method(fsp, "readFile", async () => { throw Object.assign(new Error("unreadable"), { code: "EACCES" }); });
+  t.mock.method(fsp, "access", async () => { throw Object.assign(new Error("unreadable"), { code: "EIO" }); });
+  await assert.rejects(auditEntries(manifest, "items"), { code: "EACCES" });
+  await assert.rejects(auditExists(manifest), { code: "EIO" });
 });

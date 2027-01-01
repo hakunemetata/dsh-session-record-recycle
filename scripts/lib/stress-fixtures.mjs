@@ -5,6 +5,29 @@ import { ManifestStore } from "../../lib/manifest.js";
 
 const RECYCLE_DIR = "session-recycle";
 
+function missingAs(fallback) {
+  return (error) => {
+    if (error.code === "ENOENT") return fallback;
+    throw error;
+  };
+}
+
+export function auditExists(filePath) {
+  return fsp.access(filePath).then(() => true).catch(missingAs(false));
+}
+
+export function auditDirectory(dirPath) {
+  return fsp.readdir(dirPath).catch(missingAs([]));
+}
+
+export async function auditEntries(filePath, key) {
+  const contents = await fsp.readFile(filePath, "utf8").catch(missingAs(null));
+  if (contents === null) return [];
+  const entries = JSON.parse(contents)?.[key];
+  if (!Array.isArray(entries)) throw new Error(`invalid audit file ${filePath}: expected ${key} array`);
+  return entries;
+}
+
 export function hashOf(data) {
   return createHash("sha256").update(data).digest("hex");
 }

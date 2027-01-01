@@ -18,7 +18,7 @@ dsh plugin --profile <name> add dsh-session-record-recycle
 
 ## 性能实测
 
-以下结果来自当前已发布版本逻辑（v3.0.2，commit `a44608f`，与 v3.0.2 仅差一行测试）在同一台参考机上的合成数据压测。合成数据、临时隔离目录，非真实 DSH profile。
+图 1、图 2 和下方两张表使用主基线 v3.0.2（commit `a44608f`）。图 3 固定对照 Git 标签 `v2.1.2`（逐条删除）与 `v3.0.2`（批量删除）。两次压测均在同一台参考机的隔离临时目录中使用合成数据。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark/cleanup-timing.dark.svg">
@@ -58,7 +58,24 @@ dsh plugin --profile <name> add dsh-session-record-recycle
 
 共享图片保留 100%，误删 0，残留 0；崩溃恢复与迁移由现有测试集覆盖并通过。
 
-实测日期 2027-01-01 · 插件版本 v3.0.2（commit `a44608f5eeecc223ffe9e81420f889416f1fbb89`） · macOS 27.3.0 arm64 / Apple M4 × 10 逻辑核 / APFS SSD · Node v24.22.3 · zstd 1.5.7 原生多帧流式 · seed 20261231 · 大档每档 3 轮并预热，20 条档 120 次独立确认。复现命令：`node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD`；方法与限制见 [docs/BENCHMARK.md](docs/BENCHMARK.md)。
+实测日期 2027-01-01 · 插件版本 v3.0.2（commit `a44608f5eeecc223ffe9e81420f889416f1fbb89`） · Darwin 27.3.0 arm64（内核版本） / Apple M4 × 10 逻辑核 / APFS SSD · Node v24.22.3 · zstd 1.5.7 原生多帧流式 · seed 20261231 · 大档每档 3 轮并预热，20 条档 120 次独立确认。4096 B 临时卷块大小见 [公开摘要](assets/benchmark/summary.json)。
+
+在 Git 源码 checkout 的根目录执行下列命令。npm 包不带压测脚本。`v3.0.3` 是发布后的工具标签，发布前可将 `harness_ref` 改为已含压测脚本的完整工具提交 SHA。`target_sha` 和 `harness_sha` 分别记录被测代码和工具来源，提取到基线工作树里的工具文件保持未跟踪。
+
+```bash
+set -euo pipefail
+target_sha=a44608f5eeecc223ffe9e81420f889416f1fbb89
+harness_ref=v3.0.3
+harness_sha=$(git rev-parse --verify "${harness_ref}^{commit}")
+scratch=$(mktemp -d)
+baseline_tree="$scratch/baseline"
+git worktree add --detach "$baseline_tree" "$target_sha"
+git archive "$harness_sha" scripts/stress-recycle.mjs scripts/lib | tar -xf - -C "$baseline_tree"
+printf 'target_sha=%s\nharness_sha=%s\n' "$target_sha" "$harness_sha" | tee "$scratch/provenance.txt"
+(cd "$baseline_tree" && node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD)
+```
+
+历史对照、完整产物生成流程与环境说明见 [压测规范](docs/BENCHMARK.md#复现命令)。
 
 ## 核心能力
 
