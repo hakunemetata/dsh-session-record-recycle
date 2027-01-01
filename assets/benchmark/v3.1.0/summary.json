@@ -8,9 +8,7 @@
   "command": "node scripts/stress-recycle.mjs full --repeat 3 --seed 20261231 --target-ref HEAD",
   "target": {
     "version": "3.1.0",
-    "sha": "f4574a6c71e1505387c8e0da78619bee28633472",
-    "dirty": true,
-    "dirtyDigest": "786293dcb2f25187adbf6db7b5f1af89090ed5138b62b92ce7b0c584b958d9b0"
+    "sha": "fb675419aa399cb7ec7f010ce2f87f9fca1bc0bd"
   },
   "environment": {
     "os": "macOS 27.3.1 arm64",
@@ -32,20 +30,20 @@
       "inputBytes": 100001020,
       "visibleMs": {
         "n": 120,
-        "p50": 56.48,
-        "p95": 61.72,
-        "p99": 63.68
+        "p50": 54.54,
+        "p95": 59.73,
+        "p99": 80.32
       },
       "releaseMs": {
         "n": 120,
-        "median": 366.5,
-        "min": 327.1,
-        "max": 448.17
+        "median": 359.88,
+        "min": 322.71,
+        "max": 430.23
       },
       "extraPeakRssBytes": {
         "n": 120,
-        "median": 22241280,
-        "max": 24199168
+        "median": 22421504,
+        "max": 24150016
       }
     },
     {
@@ -54,20 +52,20 @@
       "inputBytes": 1000021220,
       "visibleMs": {
         "n": 3,
-        "p50": 84.27,
-        "p95": 86.82,
+        "p50": 80.04,
+        "p95": 80.14,
         "p99": null
       },
       "releaseMs": {
         "n": 3,
-        "median": 2481,
-        "min": 2456.3,
-        "max": 2505
+        "median": 2482.45,
+        "min": 2475.9,
+        "max": 2492.82
       },
       "extraPeakRssBytes": {
         "n": 3,
-        "median": 74874880,
-        "max": 75022336
+        "median": 75956224,
+        "max": 76300288
       }
     },
     {
@@ -76,20 +74,20 @@
       "inputBytes": 5000080420,
       "visibleMs": {
         "n": 3,
-        "p50": 175.75,
-        "p95": 183.31,
+        "p50": 168.6,
+        "p95": 171.18,
         "p99": null
       },
       "releaseMs": {
         "n": 3,
-        "median": 12129.64,
-        "min": 12114.08,
-        "max": 12261.7
+        "median": 12248.47,
+        "min": 12186.33,
+        "max": 12322.01
       },
       "extraPeakRssBytes": {
         "n": 3,
-        "median": 166772736,
-        "max": 168050688
+        "median": 170295296,
+        "max": 172998656
       }
     },
     {
@@ -98,20 +96,20 @@
       "inputBytes": 10000154420,
       "visibleMs": {
         "n": 3,
-        "p50": 284.41,
-        "p95": 288.03,
+        "p50": 289.37,
+        "p95": 290.21,
         "p99": null
       },
       "releaseMs": {
         "n": 3,
-        "median": 25644.58,
-        "min": 25541.78,
-        "max": 26443.15
+        "median": 25899.25,
+        "min": 25121.65,
+        "max": 27332.61
       },
       "extraPeakRssBytes": {
         "n": 3,
-        "median": 212189184,
-        "max": 218759168
+        "median": 211615744,
+        "max": 212615168
       }
     }
   ],
@@ -122,39 +120,39 @@
       "background": "high",
       "inputBytes": 1000021220,
       "previewMs": {
-        "idleP95": 3.84,
-        "activeP95": 7.79,
+        "idleP95": 4.99,
+        "activeP95": 8.28,
         "idleN": 126,
-        "activeN": 358,
+        "activeN": 353,
         "rounds": 3,
         "activeRoundP95Ms": [
-          7.59,
-          7.79,
-          7.79
+          8.28,
+          8.99,
+          7.49
         ]
       },
       "cleanupStatusMs": {
-        "idleP95": 2.61,
-        "activeP95": 2.32,
+        "idleP95": 2.44,
+        "activeP95": 2.26,
         "idleN": 126,
-        "activeN": 358,
+        "activeN": 353,
         "rounds": 3,
         "activeRoundP95Ms": [
-          2.73,
-          2.32,
-          2.19
+          3.81,
+          2.26,
+          2.13
         ]
       },
       "stateMs": {
-        "idleP95": 4.53,
-        "activeP95": 7.76,
+        "idleP95": 4.43,
+        "activeP95": 7.94,
         "idleN": 126,
-        "activeN": 358,
+        "activeN": 353,
         "rounds": 3,
         "activeRoundP95Ms": [
-          8.88,
-          7.76,
-          6.52
+          7.94,
+          9.97,
+          7.54
         ]
       }
     },
@@ -164,39 +162,39 @@
       "background": "high",
       "inputBytes": 5000080420,
       "previewMs": {
-        "idleP95": 6.55,
-        "activeP95": 9.22,
+        "idleP95": 5.85,
+        "activeP95": 8.82,
         "idleN": 126,
-        "activeN": 945,
+        "activeN": 885,
         "rounds": 3,
         "activeRoundP95Ms": [
-          8.69,
-          9.22,
-          10.1
+          8.08,
+          10.03,
+          8.82
         ]
       },
       "cleanupStatusMs": {
-        "idleP95": 3.26,
-        "activeP95": 2.9,
+        "idleP95": 2.72,
+        "activeP95": 2.44,
         "idleN": 126,
-        "activeN": 948,
+        "activeN": 889,
         "rounds": 3,
         "activeRoundP95Ms": [
-          2.96,
-          2.9,
-          2.45
+          2.37,
+          2.55,
+          2.44
         ]
       },
       "stateMs": {
-        "idleP95": 6.06,
-        "activeP95": 9.29,
+        "idleP95": 5.93,
+        "activeP95": 8.73,
         "idleN": 126,
-        "activeN": 945,
+        "activeN": 885,
         "rounds": 3,
         "activeRoundP95Ms": [
-          8.94,
-          9.29,
-          11.31
+          7.5,
+          10.02,
+          8.73
         ]
       }
     },
@@ -206,39 +204,39 @@
       "background": "high",
       "inputBytes": 10000154420,
       "previewMs": {
-        "idleP95": 7.34,
-        "activeP95": 12.88,
+        "idleP95": 6.95,
+        "activeP95": 13.37,
         "idleN": 126,
-        "activeN": 1769,
+        "activeN": 1705,
         "rounds": 3,
         "activeRoundP95Ms": [
-          12.88,
-          12.79,
-          13.21
+          10.54,
+          13.37,
+          14.98
         ]
       },
       "cleanupStatusMs": {
-        "idleP95": 2.35,
-        "activeP95": 4.27,
+        "idleP95": 3.3,
+        "activeP95": 3.95,
         "idleN": 126,
-        "activeN": 1779,
+        "activeN": 1715,
         "rounds": 3,
         "activeRoundP95Ms": [
-          3.64,
-          4.27,
-          4.47
+          3.42,
+          4.35,
+          3.95
         ]
       },
       "stateMs": {
-        "idleP95": 5.8,
-        "activeP95": 13.16,
+        "idleP95": 6.75,
+        "activeP95": 12.79,
         "idleN": 126,
-        "activeN": 1768,
+        "activeN": 1705,
         "rounds": 3,
         "activeRoundP95Ms": [
-          13.16,
-          13.21,
-          12.65
+          10.76,
+          12.79,
+          15.53
         ]
       }
     }

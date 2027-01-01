@@ -1055,7 +1055,8 @@ test("真实资产：v3.0.2 与 v3.1.0 的六图均可从同版摘要逐字节�
   const current = JSON.parse(currentJson);
   assert.equal(current.schemaVersion, 2);
   assert.equal(current.target.version, "3.1.0");
-  assert.equal(current.target.dirty, true);
+  assert.equal("dirty" in current.target, false);
+  assert.equal("dirtyDigest" in current.target, false);
   assert.deepEqual(current.baseline, buildBaseline(current, baseline));
   assert.equal(current.baseline.status, "comparable");
   assert.deepEqual(current.baseline.caseIssues, {});
@@ -1079,8 +1080,8 @@ test("真实资产：v3.0.2 与 v3.1.0 的六图均可从同版摘要逐字节�
       assertPublicWording(archived);
       if (summary.schemaVersion === 2) {
         assert.match(archived, /上个压测版本 v3\.0\.2 @ a44608f · 2027-01-01/);
-        assert.match(archived, /当前版本 v3\.1\.0（工作树） @ f4574a6 · 2027-01-01/);
-        assert.doesNotMatch(archived, /上次压测|v3\.0\.3-p1|>当前</);
+        assert.match(archived, /当前版本 v3\.1\.0 @ fb67541 · 2027-01-01/);
+        assert.doesNotMatch(archived, /工作树|上次压测|v3\.0\.3-p1|>当前</);
       }
     }
   }
@@ -1096,7 +1097,7 @@ test("README：性能实测段含三张双主题图、复现来源且无禁用�
   const next = /^## /m.exec(rest);
   const section = next ? rest.slice(0, next.index) : rest;
   const intro = section.trimStart().split("\n")[0];
-  assert.match(intro, /上个压测版本 v3\.0\.2.*a44608f.*当前版本 v3\.1\.0.*f4574a6.*工作树快照.*2027-01-01/);
+  assert.match(intro, /上个压测版本 v3\.0\.2.*a44608f.*当前版本 v3\.1\.0.*fb67541.*2027-01-01/);
   assert.match(section, /图 3.*200 和 1000.*比上个压测版本快还是慢.*五项指标/);
   assert.match(section, /v2\.1\.2 与 v3\.0\.2 的历史数据见 .*docs\/BENCHMARK\.md#附录逐条删除与批量删除/);
   assert.match(section, /full --repeat 3 --seed 20261231 --target-ref HEAD/);

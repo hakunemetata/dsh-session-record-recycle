@@ -20,7 +20,7 @@
   reproduces published v1 charts, and the fixed historical comparison is
   documented in the benchmark appendix.
 - Archive benchmark summaries and charts by tested version. The README and
-  charts compare the v3.1.0 worktree run with v3.0.2, whose original summary
+  charts compare the clean v3.1.0 run with v3.0.2, whose original summary
   and charts are preserved in `assets/benchmark/v3.0.2/`.
 
 ## [3.0.4] - 2027-01-01
